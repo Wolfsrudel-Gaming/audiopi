@@ -9,7 +9,9 @@ TARGET_USER="${SUDO_USER:-}"
 ask() { local a; read -r -p "? $1 [j/N] " a </dev/tty || a=""; [[ "$a" =~ ^[jJyY] ]]; }
 
 systemctl disable --now soundpi-voice soundpi-core soundpi-mixer soundpi-squeezelite \
-  soundpi-music-assistant soundpi-tidal-connect 2>/dev/null || true
+  soundpi-music-assistant soundpi-tidal-connect soundpi-update.timer 2>/dev/null || true
+rm -f /etc/systemd/system/soundpi-update.service /etc/systemd/system/soundpi-update-now.service \
+  /etc/systemd/system/soundpi-update.timer /etc/soundpi/install.conf
 rm -f /etc/systemd/system/soundpi-{core,voice,mixer,squeezelite,music-assistant,tidal-connect}.service \
   /etc/systemd/system/bluealsa.service.d/soundpi.conf /etc/systemd/system/bluealsa-aplay.service.d/soundpi.conf \
   /etc/sudoers.d/soundpi /etc/tmpfiles.d/soundpi.conf

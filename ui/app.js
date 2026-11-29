@@ -128,7 +128,7 @@ function show(v) {
   $("#view-title").textContent = TITLES[v];
   if (v === "library") loadLibrary();
   if (v === "streaming") loadStreaming();
-  if (v === "system") loadSystem();
+  if (v === "system") { loadSystem(); loadUpdate(); }
 }
 
 /* --- Jetzt läuft ------------------------------------------------------------------ */
@@ -669,6 +669,42 @@ async function loadSystem() {
     ? "Sprachdienst aktiv. Weckwort sagen oder auf das Mikrofon tippen. Testbefehle:"
     : "Sprachdienst nicht verbunden. Testbefehle funktionieren trotzdem:";
 }
+/* --- Updates ------------------------------------------------------------------------ */
+const UPD_TEXT = { current: "✓", updated: "✓", postponed: "⏸", failed: "⚠", error: "⚠" };
+let updAuto = null;
+function fmtWhen(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  return `${d.toLocaleDateString("de-DE")} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`;
+}
+async function loadUpdate() {
+  let u;
+  try { u = await api("/api/update"); } catch (e) { return; }
+  const v = u.version || {};
+  $("#upd-version").textContent = v.commit
+    ? `Version ${v.commit}${v.date ? " vom " + v.date : ""}${v.branch ? " (" + v.branch + ")" : ""}` : "Version unbekannt";
+  const st = u.status || {};
+  $("#upd-status").textContent = u.running ? "Update läuft gerade …"
+    : st.result ? `${UPD_TEXT[st.result] || ""} ${st.message}${st.checked_at ? " – geprüft " + fmtWhen(st.checked_at) : ""}`
+    : "Noch nicht geprüft.";
+  updAuto = u.auto;
+  $("#upd-auto").classList.toggle("on", !!u.auto);
+  $("#upd-auto").disabled = u.auto === null || u.auto === undefined;
+}
+function initUpdate() {
+  $("#upd-auto").onclick = safe(async () => {
+    const r = await api("/api/update/auto", { on: !updAuto });
+    if (!r.ok) toast("Konnte nicht umschalten");
+    loadUpdate();
+  });
+  $("#upd-now").onclick = safe(async () => {
+    if (!(await confirmDialog("Jetzt nach Updates suchen? Gibt es eine neue Version, wird sie sofort eingespielt – die Musik stoppt kurz."))) return;
+    const r = await api("/api/update/check", {});
+    toast(r.ok ? "Suche nach Updates …" : "Konnte Update nicht starten");
+    setTimeout(loadUpdate, 3000);
+  });
+}
+
 function initSystem() {
   $("#sys-examples").innerHTML = EXAMPLES.map((t) => `<button>${esc(t)}</button>`).join("");
   $("#sys-examples").addEventListener("click", safe(async (e) => {
@@ -688,7 +724,7 @@ function initSystem() {
       } catch (e) { toast(e.message); }
     };
   });
-  setInterval(() => { if (view === "system") loadSystem(); }, 10000);
+  setInterval(() => { if (view === "system") { loadSystem(); loadUpdate(); } }, 10000);
 }
 function confirmDialog(text) {
   return new Promise((resolve) => {
@@ -785,6 +821,7 @@ function init() {
   $("#info-ok").onclick = () => $("#info").classList.add("hidden");
   initStreaming();
   initKids();
+  initUpdate();
   initKeyboard();
   initBluetooth();
   initSlider();

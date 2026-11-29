@@ -30,7 +30,26 @@ eigene Einstellungen bleiben). Danach einmal neu starten – fertig.
 
 Optionen: `--no-voice` (ohne Sprachsteuerung), `--no-kiosk` (keine Vollbild-Oberfläche),
 `--no-boot-config` (config.txt nicht anfassen), `--no-streaming` (ohne Music Assistant),
-`--no-tidal` (ohne Tidal Connect), `--no-bluetooth`. Entfernen: `sudo ./uninstall.sh`.
+`--no-tidal` (ohne Tidal Connect), `--no-bluetooth`, `--no-auto-update`. Entfernen: `sudo ./uninstall.sh`.
+
+### Automatische Updates
+
+Der Soundpi holt sich neue Versionen selbst: jede Nacht gegen 3:30 Uhr (und eine Stunde nach dem
+Einschalten, falls er nachts aus ist) schaut er auf GitHub nach dem Branch, von dem du installiert
+hast, und spielt Neues mit `install.sh --update` ein.
+
+- **Kein Update während Musik läuft** – dann am nächsten Tag.
+- **Keine Änderungen an Boot-Dateien, kein automatischer Neustart.** Deine Auswahl bei der
+  Installation (z. B. Tidal Connect ja/nein) wird übernommen, Einstellungen bleiben.
+- **Rückfall:** Startet der Soundpi nach dem Update nicht sauber, wird automatisch die vorige
+  Version wiederhergestellt; die fehlerhafte Version wird nicht noch einmal versucht.
+- Am Display unter **System → Updates**: Version, letztes Ergebnis, Automatik an/aus,
+  „Jetzt nach Updates suchen“.
+- Von Hand: `sudo /opt/soundpi/scripts/auto-update.sh --now`, Protokoll:
+  `journalctl -u soundpi-update -u soundpi-update-now`.
+- Ist das GitHub-Repo privat, muss der Pi sich ohne Rückfrage anmelden können – einmal:
+  `git config --global credential.helper store && git -C ~/soundpi pull` (Token eingeben).
+- Lokale Änderungen im Ordner `~/soundpi` blockieren das automatische Update (wird am Display angezeigt).
 
 ### Einmalig: Streaming-Konten verbinden
 

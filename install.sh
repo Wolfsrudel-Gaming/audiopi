@@ -14,6 +14,9 @@
 #      --no-streaming     ohne Music Assistant (Spotify/Tidal/YouTube Music am Display)
 #      --no-tidal         ohne Tidal Connect (inoffiziell)
 #      --no-bluetooth     ohne Bluetooth-Empfang
+#      --no-auto-update   keine nächtlichen automatischen Updates
+#      --update           nicht-interaktives Update (vom Auto-Update genutzt): übernimmt die
+#                         Auswahl der Erstinstallation, ändert keine Boot-Dateien, startet nicht neu
 #      --user NAME        Desktop-Benutzer (Standard: der Benutzer hinter sudo)
 #
 #  Erneut ausführen = Update. Eigene Einstellungen in /etc/soundpi/config.toml
@@ -34,6 +37,7 @@ PIPER_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/th
 PIPER_VOICE="de_DE-thorsten-medium"
 
 YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${SUDO_USER:-}"
+UPDATE=0; AUTO_UPDATE=1
 TIDAL_REPO="https://github.com/GioF71/tidal-connect.git"
 TIDAL_COMMIT="05ea5d780df4496f1f071278cf967cff44a4cc9e"   # geprüfter Stand (2026-03-31)
 REBOOT_NEEDED=0
@@ -80,14 +84,26 @@ while [ $# -gt 0 ]; do
     --no-streaming) STREAMING=0 ;;
     --no-tidal) TIDAL=0 ;;
     --no-bluetooth) BT=0 ;;
+    --no-auto-update) AUTO_UPDATE=0 ;;
+    --update) UPDATE=1; YES=1; BOOTCFG=0 ;;
     --user) TARGET_USER="$2"; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) fail "Unbekannte Option: $1 (siehe --help)" ;;
   esac
   shift
 done
 
 [ "$(id -u)" = 0 ] || fail "Bitte mit sudo starten:  sudo ./install.sh"
+FIRST_INSTALL=1
+if [ -f "$ETC/install.conf" ]; then
+  FIRST_INSTALL=0
+  if [ "$UPDATE" = 1 ]; then
+    # Auswahl der Erstinstallation übernehmen (z. B. Tidal Connect ja/nein)
+    # shellcheck source=/dev/null
+    . "$ETC/install.conf"
+  fi
+fi
+[ "$UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ] && fail "--update geht erst nach einer normalen Installation (sudo ./install.sh)"
 if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = root ] || ! id "$TARGET_USER" >/dev/null 2>&1; then
   fail "Desktop-Benutzer unbekannt. Mit sudo als normaler Benutzer starten oder --user NAME angeben."
 fi
@@ -150,7 +166,9 @@ fi
 apt-get install -y -qq --no-install-recommends "${PKGS[@]}"
 ok "Pakete installiert"
 
-if ! dpkg -s raspotify >/dev/null 2>&1; then
+if ! dpkg -s raspotify >/dev/null 2>&1 && [ "$UPDATE" = 1 ]; then
+  info "raspotify nicht installiert – beim Update werden keine Paketquellen hinzugefügt"
+elif ! dpkg -s raspotify >/dev/null 2>&1; then
   info "raspotify (Spotify Connect) kommt aus einer eigenen Paketquelle (dtcooper.github.io/raspotify)."
   if confirm "Paketquelle für raspotify hinzufügen und installieren?" j; then
     curl -fsSL https://dtcooper.github.io/raspotify/install.sh | sh
@@ -436,7 +454,7 @@ X-GNOME-Autostart-enabled=true
 EOF
   chown "$TARGET_USER:" "$AUTOSTART/soundpi-kiosk.desktop"
   ok "Oberfläche startet nach dem Login im Vollbild"
-  if command -v raspi-config >/dev/null; then
+  if command -v raspi-config >/dev/null && [ "$UPDATE" = 0 ]; then
     if confirm "Automatisch am Desktop anmelden und Bildschirmschoner aus (für Kiosk nötig)?" j; then
       raspi-config nonint do_boot_behaviour B4 || warn "Auto-Login nicht gesetzt"
       raspi-config nonint do_blanking 1 || true
@@ -444,6 +462,53 @@ EOF
     fi
   fi
 fi
+
+# --- 7b. Auto-Update ----------------------------------------------------------------------
+step "Automatische Updates"
+for unit in soundpi-update.service soundpi-update-now.service soundpi-update.timer; do
+  put "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
+done
+systemctl daemon-reload
+if [ "$UPDATE" = 1 ]; then
+  info "Update-Modus: Auto-Update-Einstellung bleibt, wie sie ist"
+elif [ "$AUTO_UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ]; then
+  systemctl enable -q --now soundpi-update.timer
+  ok "Auto-Update an: nachts werden neue Versionen geholt (aus/an: am Display unter System)"
+elif [ "$AUTO_UPDATE" = 0 ]; then
+  systemctl disable -q --now soundpi-update.timer 2>/dev/null || true
+  ok "Auto-Update aus"
+else
+  info "Auto-Update: $(systemctl is-enabled soundpi-update.timer 2>/dev/null || echo aus)"
+fi
+BRANCH_NOW="$(sudo -u "$TARGET_USER" git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")"
+if ! sudo -u "$TARGET_USER" git -C "$REPO_DIR" -c credential.interactive=never ls-remote -q origin >/dev/null 2>&1; then
+  warn "GitHub ohne Anmeldung nicht erreichbar – für Auto-Update einmal: git config --global credential.helper store; git -C $REPO_DIR pull"
+fi
+
+# Auswahl merken (für Updates) + Versionsinfo für das Display
+cat >"$ETC/install.conf" <<EOF
+# Von install.sh geschrieben – Auswahl der Installation, wird von Updates übernommen
+REPO_DIR="$REPO_DIR"
+TARGET_USER="$TARGET_USER"
+VOICE=$VOICE
+KIOSK=$KIOSK
+STREAMING=$STREAMING
+TIDAL=$TIDAL
+BT=$BT
+EOF
+# shellcheck disable=SC2024  # Datei schreibt root, sudo gilt nur für git
+sudo -u "$TARGET_USER" git -C "$REPO_DIR" log -1 --format='{"commit": "%h", "date": "%cs", "subject": "%s"}' \
+  >"$APP/VERSION.json" 2>/dev/null || echo '{}' >"$APP/VERSION.json"
+python3 - "$APP/VERSION.json" "$BRANCH_NOW" <<'PY' || true
+import json, sys
+p, branch = sys.argv[1], sys.argv[2]
+try:
+    d = json.load(open(p))
+except ValueError:
+    d = {}
+d["branch"] = branch
+json.dump(d, open(p, "w"), ensure_ascii=False)
+PY
 
 # --- 8. Selbsttest ----------------------------------------------------------------------
 step "Selbsttest"
@@ -467,7 +532,9 @@ cat <<EOF
   Audio-Test:            $APP/scripts/audio-test.sh
   Protokoll:             $LOG
 EOF
-if [ "$REBOOT_NEEDED" = 1 ]; then
+if [ "$REBOOT_NEEDED" = 1 ] && [ "$UPDATE" = 1 ]; then
+  info "Neustart nötig – wird beim Update nicht automatisch ausgelöst"
+elif [ "$REBOOT_NEEDED" = 1 ]; then
   echo
   if confirm "Jetzt neu starten (nötig für HAT/Display)?" j; then reboot; fi
   echo "  ${Y}Bitte später neu starten: sudo reboot${N}"

@@ -8,4 +8,8 @@ Cmnd_Alias SOUNDPI_RESTART = \
   /usr/bin/systemctl restart soundpi-music-assistant, \
   /usr/bin/systemctl restart soundpi-tidal-connect, \
   /usr/bin/systemctl restart bluealsa-aplay
-soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+Cmnd_Alias SOUNDPI_UPDATE = \
+  /usr/bin/systemctl start --no-block soundpi-update-now.service, \
+  /usr/bin/systemctl enable --now soundpi-update.timer, \
+  /usr/bin/systemctl disable --now soundpi-update.timer
+soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, SOUNDPI_UPDATE, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

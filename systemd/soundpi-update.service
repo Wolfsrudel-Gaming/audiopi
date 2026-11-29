@@ -1,0 +1,10 @@
+[Unit]
+Description=Soundpi: automatisches Update (nachts, nur wenn keine Musik läuft)
+After=network-online.target soundpi-core.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/soundpi/scripts/auto-update.sh
+Nice=10
+TimeoutStartSec=3600

@@ -1,0 +1,9 @@
+[Unit]
+Description=Soundpi: Update jetzt (vom Display ausgelöst)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/soundpi/scripts/auto-update.sh --now
+TimeoutStartSec=3600

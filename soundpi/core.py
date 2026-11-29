@@ -626,6 +626,52 @@ async def bt_forget(request):
     return web.json_response({"ok": True})
 
 
+# -- Updates ----------------------------------------------------------------------
+
+@routes.get("/api/update")
+async def update_info(request):
+    app = sp(request)
+    def read(path):
+        try:
+            return json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            return {}
+    version = read(UI_DIR.parent / "VERSION.json")
+    status = read(app.data_dir / "update.json")
+    if app.demo:
+        return web.json_response({"version": {"commit": "demo", "branch": "main", "date": "", "subject": ""},
+                                  "status": {"result": "current", "message": "Soundpi ist aktuell"},
+                                  "auto": True, "next_run": None, "running": False})
+    code, out = await run("systemctl", "is-enabled", "soundpi-update.timer", timeout=5)
+    auto = {"enabled": True, "disabled": False}.get(out.strip())
+    _, nxt = await run("systemctl", "show", "soundpi-update.timer", "-p", "NextElapseUSecRealtime",
+                       "--value", timeout=5)
+    _, active = await run("systemctl", "is-active", "soundpi-update-now.service", "soundpi-update.service",
+                          timeout=5)
+    return web.json_response({"version": version, "status": status, "auto": auto,
+                              "next_run": nxt.strip() or None,
+                              "running": "activating" in active})
+
+
+@routes.post("/api/update/check")
+async def update_check(request):
+    if sp(request).demo:
+        return web.json_response({"ok": True})
+    code, out = await run("sudo", "-n", "/usr/bin/systemctl", "start", "--no-block",
+                          "soundpi-update-now.service", timeout=15)
+    return web.json_response({"ok": code == 0, "output": out.strip()})
+
+
+@routes.post("/api/update/auto")
+async def update_auto(request):
+    on = bool((await body(request)).get("on", True))
+    if sp(request).demo:
+        return web.json_response({"ok": True, "auto": on})
+    code, out = await run("sudo", "-n", "/usr/bin/systemctl", "enable" if on else "disable", "--now",
+                          "soundpi-update.timer", timeout=15)
+    return web.json_response({"ok": code == 0, "auto": on, "output": out.strip()})
+
+
 @routes.get("/api/system")
 async def system(request):
     return web.json_response(await sp(request).system_info())

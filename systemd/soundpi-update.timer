@@ -1,0 +1,12 @@
+[Unit]
+Description=Soundpi: nächtliche Suche nach Updates
+
+[Timer]
+# Täglich gegen 3:30 Uhr (zufällig bis zu 45 Min. später) und 1 Stunde nach dem Einschalten,
+# falls der Soundpi nachts aus ist. Läuft Musik, wird das Update verschoben.
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=45min
+OnBootSec=1h
+
+[Install]
+WantedBy=timers.target

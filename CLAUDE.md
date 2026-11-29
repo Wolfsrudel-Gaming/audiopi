@@ -106,7 +106,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 ├── systemd/               # soundpi-core/-voice/-squeezelite/-music-assistant/-tidal-connect.service,
 │                          #   dropins/ (bluealsa), tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
-│                          #   ma-setup.py/.sh (Music-Assistant-Token)
+│                          #   ma-setup.py/.sh (Music-Assistant-Token), auto-update.sh
 └── tests/                 # pytest
 ```
 
@@ -138,6 +138,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   (radio/library/streaming), Lautstärke-Grenze in `Soundpi.set_volume`, Sprache aus über
   `state.listen`, Ruhebild nach `calm_after` s, Elternsperre: Schloss 3 s + Rechenaufgabe (nur UI).
   Leitlinie: bedienen statt fesseln – keine Animationen/Videos, wenige große Ziele.
+- **Auto-Update:** `soundpi-update.timer` (03:30 + bis 45 Min. zufällig, OnBootSec=1h) →
+  `scripts/auto-update.sh`: git fetch des aktuellen Branches als Desktop-Benutzer, nur Fast-Forward,
+  nicht während Wiedergabe (außer `--now` vom Display), dann `install.sh --update` (übernimmt Auswahl
+  aus `/etc/soundpi/install.conf`, keine Boot-Dateien, kein Reboot, keine neuen Paketquellen).
+  Core antwortet nicht → Rückfall auf vorigen Commit, `bad_commit` in `/var/lib/soundpi/update.json`.
+  Version für das Display in `/opt/soundpi/VERSION.json`.
 - **Erweiterbarkeit:** Alles über die HTTP/WebSocket-API von soundpi-core (`/api/...`, `/ws`) –
   Andockpunkt für Home Assistant (Phase 3) und Fernbedienung (Phase 4).
 
@@ -153,6 +159,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (auch mit Python 3.11), Bluetooth-Logik gegen nachgebautes BlueZ (D-Bus)
 - [x] Kindermodus: Kinderseite, Kacheln per Gedrückthalten, Einstellungen, Schlaf-Timer,
       Elternsperre (2026-11-29; im Browser durchgespielt, pytest)
+- [x] Auto-Update mit Rückfall, Anzeige/Steuerung am Display (2026-11-29; getestet mit echtem
+      Git-Remote, Ersatz-Installer und Ersatz-Core)
+- [x] Fix: Trixie braucht `docker-cli` zusätzlich zu `docker.io` (2026-11-29, auf dem Pi gefunden)
 - [ ] Offen auf echter Hardware: Kindermodus mit echtem Kleinkind testen (Tippgenauigkeit,
       Ruhebild-Zeit, Lautstärke-Grenze am Lautsprecher)
 - [ ] Offen auf echter Hardware: WM8960-Mixer-Reglernamen, Mikro-Pegel, Weckwort-Schwelle,

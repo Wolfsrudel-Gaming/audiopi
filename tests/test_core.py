@@ -197,3 +197,14 @@ def test_module_start_serves_kids(tmp_path):
     finally:
         proc.terminate()
         proc.wait()
+
+
+def test_update_endpoints_demo(client):
+    c, loop = client
+
+    async def go():
+        u = await (await c.get("/api/update")).json()
+        assert u["auto"] is True and u["status"]["result"] == "current"
+        assert (await (await c.post("/api/update/check", json={})).json())["ok"]
+        assert (await (await c.post("/api/update/auto", json={"on": False})).json())["auto"] is False
+    run(loop, go())

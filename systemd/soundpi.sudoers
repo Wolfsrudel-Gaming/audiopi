@@ -1,6 +1,11 @@
 # /etc/sudoers.d/soundpi – Soundpi darf nur diese Befehle als root ausführen
-soundpi ALL=(root) NOPASSWD: /usr/bin/systemctl restart raspotify
-soundpi ALL=(root) NOPASSWD: /usr/bin/systemctl restart mpd raspotify shairport-sync
-soundpi ALL=(root) NOPASSWD: /usr/bin/systemctl restart soundpi-voice
-soundpi ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
-soundpi ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
+Cmnd_Alias SOUNDPI_RESTART = \
+  /usr/bin/systemctl restart raspotify, \
+  /usr/bin/systemctl restart mpd, \
+  /usr/bin/systemctl restart shairport-sync, \
+  /usr/bin/systemctl restart soundpi-voice, \
+  /usr/bin/systemctl restart soundpi-squeezelite, \
+  /usr/bin/systemctl restart soundpi-music-assistant, \
+  /usr/bin/systemctl restart soundpi-tidal-connect, \
+  /usr/bin/systemctl restart bluealsa-aplay
+soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

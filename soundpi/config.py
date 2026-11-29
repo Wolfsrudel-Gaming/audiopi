@@ -39,6 +39,17 @@ DEFAULTS: dict = {
         "dbus_dest": "org.gnome.ShairportSync",
     },
     "spotify": {"service": "raspotify"},
+    "music_assistant": {
+        "enabled": True,
+        "url": "http://127.0.0.1:8095",
+        "token_file": "/var/lib/soundpi/ma-token",
+        "credentials_file": "/etc/soundpi/music-assistant.txt",
+        "player_provider": "squeezelite",
+        "player_name": "Soundpi",
+        # Reihenfolge = Vorrang bei "Spiel …" ohne Dienstangabe
+        "services": ["spotify", "tidal", "ytmusic"],
+    },
+    "bluetooth": {"enabled": True, "name": "", "pair_timeout": 120},
     "voice": {
         "enabled": True,
         # "openwakeword" (genauer) oder "vosk" (ohne Zusatzpakete)

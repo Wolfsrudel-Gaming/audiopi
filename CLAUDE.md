@@ -103,8 +103,10 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   intents (deutsche Befehle), player, sources/ (mpd, airplay, spotify)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build)
 ├── config/                # Vorlagen: asound.conf, mpd.conf, shairport-sync.conf, raspotify, soundpi.toml
-├── systemd/               # soundpi-core/-voice.service, tmpfiles, sudoers
-├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh
+├── systemd/               # soundpi-core/-voice/-squeezelite/-music-assistant/-tidal-connect.service,
+│                          #   dropins/ (bluealsa), tmpfiles, sudoers
+├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
+│                          #   ma-setup.py/.sh (Music-Assistant-Token)
 └── tests/                 # pytest
 ```
 
@@ -118,8 +120,19 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   PipeWire der Desktop-Sitzung ignoriert den WM8960 (WirePlumber-Regel).
 - **Sprache offline:** openWakeWord („Hey Jarvis“) → Vosk small-de (zwei Erkenner parallel:
   frei + Befehlswortschatz) → regelbasierte Intents → Piper (thorsten-medium).
-- **Spotify:** raspotify zeigt Metadaten per onevent-Hook; keine lokale Steuerung möglich.
-  Alternative falls nötig: go-librespot (hat lokale API).
+- **Spotify Connect:** raspotify zeigt Metadaten per onevent-Hook; keine lokale Steuerung möglich.
+- **Streaming (Spotify/Tidal/YouTube Music am Display):** Music Assistant in Docker
+  (`ghcr.io/music-assistant/server:stable`), Player = Squeezelite „Soundpi“ → ALSA `music`.
+  Eigener WebSocket-Client `soundpi/ma_client.py`, weil `music-assistant-client` Python ≥ 3.13 braucht
+  (Bookworm hat 3.11). Installer legt Admin `soundpi` per `POST /setup` an (nur in den ersten
+  15 Min. nach MA-Start möglich), Token in `/var/lib/soundpi/ma-token` (1 Jahr, Core erneuert),
+  Zugangsdaten in `/etc/soundpi/music-assistant.txt`.
+- **Tidal Connect:** inoffiziell, GioF71/tidal-connect (gepinnter Commit) + Image
+  `edgecrush3r/tidal-connect` (armhf), `--ipc host` für gemeinsames dmix, eigene asound.conf.
+  Liefert keine Metadaten.
+- **Bluetooth:** bluez-alsa (`bluealsa -p a2dp-sink`, `bluealsa-aplay --pcm=music`), Titel/Steuerung
+  per dbus-fast über BlueZ MediaPlayer1, eigener Agent (NoInputNoOutput, nur im Kopplungsmodus).
+  PipeWire-Bluetooth der Desktop-Sitzung ist abgeschaltet (WirePlumber).
 - **Erweiterbarkeit:** Alles über die HTTP/WebSocket-API von soundpi-core (`/api/...`, `/ws`) –
   Andockpunkt für Home Assistant (Phase 3) und Fernbedienung (Phase 4).
 
@@ -129,5 +142,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Getestet ohne Pi: Befehlserkennung + API (pytest), MPD/Radio/Spotify-Hook/AirPlay-Pipe
       gegen echte Dienste, Piper→Vosk-Kette mit synthetischer Sprache, Oberfläche 1024×600
 - [ ] Auf dem Pi: `sudo ./install.sh`, Neustart, dann Aufgaben Phase 1 oben abhaken
+- [x] Streaming: Music Assistant + Squeezelite, Tidal Connect, Bluetooth-Empfang, Streaming-Ansicht
+      mit Bildschirmtastatur, Sprachbefehle „… auf Spotify/Tidal/YouTube“ (2026-11-29)
+- [x] Getestet ohne Pi: MA-Einrichtung/Anmeldung/Suche/Abspielen gegen echten MA-Server 2.10.14
+      (auch mit Python 3.11), Bluetooth-Logik gegen nachgebautes BlueZ (D-Bus)
 - [ ] Offen auf echter Hardware: WM8960-Mixer-Reglernamen, Mikro-Pegel, Weckwort-Schwelle,
       Kaltstartzeit, Kiosk-Autostart unter labwc
+- [ ] Offen auf echter Hardware: Tidal Connect (armhf-Image, nicht ausführbar getestet),
+      bluez-alsa + Kopplung mit echtem Android-Handy, Spotify/Tidal/YT-Music-Konten in MA,
+      RAM/CPU mit Music Assistant auf dem Pi 4

@@ -11,6 +11,9 @@
 #      --no-voice         ohne Sprachsteuerung (kein Vosk/Piper/openWakeWord)
 #      --no-kiosk         keine Vollbild-Oberfläche beim Booten
 #      --no-boot-config   /boot/firmware/config.txt nicht anfassen
+#      --no-streaming     ohne Music Assistant (Spotify/Tidal/YouTube Music am Display)
+#      --no-tidal         ohne Tidal Connect (inoffiziell)
+#      --no-bluetooth     ohne Bluetooth-Empfang
 #      --user NAME        Desktop-Benutzer (Standard: der Benutzer hinter sudo)
 #
 #  Erneut ausführen = Update. Eigene Einstellungen in /etc/soundpi/config.toml
@@ -30,7 +33,9 @@ VOSK_URL="https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip"
 PIPER_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium"
 PIPER_VOICE="de_DE-thorsten-medium"
 
-YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; TARGET_USER="${SUDO_USER:-}"
+YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${SUDO_USER:-}"
+TIDAL_REPO="https://github.com/GioF71/tidal-connect.git"
+TIDAL_COMMIT="05ea5d780df4496f1f071278cf967cff44a4cc9e"   # geprüfter Stand (2026-03-31)
 REBOOT_NEEDED=0
 declare -a RESULTS=()
 
@@ -72,8 +77,11 @@ while [ $# -gt 0 ]; do
     --no-voice) VOICE=0 ;;
     --no-kiosk) KIOSK=0 ;;
     --no-boot-config) BOOTCFG=0 ;;
+    --no-streaming) STREAMING=0 ;;
+    --no-tidal) TIDAL=0 ;;
+    --no-bluetooth) BT=0 ;;
     --user) TARGET_USER="$2"; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) fail "Unbekannte Option: $1 (siehe --help)" ;;
   esac
   shift
@@ -112,6 +120,9 @@ cat <<EOF
       • Programm nach $APP, Einstellungen in $ETC, Musik in $MUSIC
       • Dienste: soundpi-core$( [ $VOICE = 1 ] && echo ", soundpi-voice (offline Sprachsteuerung, ~150 MB Modelle)")
       • $( [ $KIOSK = 1 ] && echo "Vollbild-Oberfläche + automatische Anmeldung am Desktop" || echo "kein Kiosk-Modus")
+      • $( [ $STREAMING = 1 ] && echo "Music Assistant (Docker) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
+      • $( [ $TIDAL = 1 ] && echo "Tidal Connect (inoffiziell, Docker, mit Rückfrage)" || echo "kein Tidal Connect")
+      • $( [ $BT = 1 ] && echo "Bluetooth-Empfang (bluez-alsa), Kopplung über das Display" || echo "kein Bluetooth")
 
 EOF
 confirm "Installation starten?" j || { echo "Abgebrochen."; exit 0; }
@@ -121,7 +132,12 @@ step "Pakete installieren"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 PKGS=(mpd mpc shairport-sync avahi-daemon alsa-utils python3-venv python3-dev curl ca-certificates
-      unzip dbus rsync)
+      unzip dbus rsync git)
+[ "$STREAMING" = 1 ] && PKGS+=(squeezelite)
+[ "$BT" = 1 ] && PKGS+=(bluez bluez-alsa-utils)
+if [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; then
+  command -v docker >/dev/null || PKGS+=(docker.io)
+fi
 if [ "$KIOSK" = 1 ]; then
   if apt-cache policy chromium 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(chromium)
   else PKGS+=(chromium-browser); fi
@@ -187,6 +203,7 @@ if ! id soundpi >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin --user-group soundpi
 fi
 usermod -aG audio soundpi
+getent group bluetooth >/dev/null && usermod -aG bluetooth soundpi
 install -d -o soundpi -g soundpi -m 0755 "$DATA"
 install -d -m 0755 "$ETC" "$APP" /srv/soundpi
 install -d -o "$TARGET_USER" -g audio -m 2775 "$MUSIC"
@@ -205,7 +222,7 @@ chmod 0755 "$APP"/scripts/*.sh
 [ -x "$APP/venv/bin/python" ] || python3 -m venv "$APP/venv"
 PIP="$APP/venv/bin/pip"
 "$PIP" install -q --upgrade pip
-"$PIP" install -q aiohttp python-mpd2
+"$PIP" install -q aiohttp python-mpd2 dbus-fast
 ok "Programm in $APP"
 
 WAKE_ENGINE_OK=""
@@ -281,13 +298,23 @@ install -o "$TARGET_USER" -g "$TARGET_USER" -m 0644 "$REPO_DIR/config/wireplumbe
   "$WP/wireplumber.conf.d/51-soundpi.conf"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 0644 "$REPO_DIR/config/wireplumber-soundpi.lua" \
   "$WP/main.lua.d/51-soundpi.lua"
+if [ "$BT" = 1 ]; then
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" "$WP/bluetooth.lua.d"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 0644 "$REPO_DIR/config/wireplumber-soundpi-bluez.lua" \
+    "$WP/bluetooth.lua.d/51-soundpi.lua"
+fi
 ok "ALSA, MPD, AirPlay, Spotify konfiguriert (Gerätename „Soundpi“)"
 
 # --- 6. Dienste ------------------------------------------------------------------------
 step "Dienste einrichten"
-for unit in soundpi-core.service soundpi-voice.service; do
+for unit in soundpi-core.service soundpi-voice.service soundpi-squeezelite.service \
+            soundpi-music-assistant.service soundpi-tidal-connect.service; do
   put "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
+if [ "$BT" = 1 ]; then
+  put "$REPO_DIR/systemd/dropins/bluealsa.conf" /etc/systemd/system/bluealsa.service.d/soundpi.conf
+  put "$REPO_DIR/systemd/dropins/bluealsa-aplay.conf" /etc/systemd/system/bluealsa-aplay.service.d/soundpi.conf
+fi
 cat >/etc/systemd/system/soundpi-mixer.service <<EOF
 [Unit]
 Description=Soundpi: WM8960-Mixer einmalig einrichten
@@ -306,6 +333,11 @@ systemctl daemon-reload
 systemctl enable -q mpd shairport-sync soundpi-core soundpi-mixer
 dpkg -s raspotify >/dev/null 2>&1 && systemctl enable -q raspotify
 if [ "$VOICE" = 1 ]; then systemctl enable -q soundpi-voice; else systemctl disable -q soundpi-voice 2>/dev/null || true; fi
+if [ "$BT" = 1 ]; then
+  systemctl enable -q bluetooth bluealsa bluealsa-aplay
+  systemctl restart bluetooth bluealsa bluealsa-aplay || warn "Bluetooth-Dienste starten nach dem Neustart"
+  ok "Bluetooth-Empfang eingerichtet (Koppeln: System → Bluetooth → Handy koppeln)"
+fi
 
 if aplay -l 2>/dev/null | grep -qi wm8960; then
   "$APP/scripts/mixer-setup.sh" && touch "$DATA/.mixer-done"
@@ -318,6 +350,68 @@ else
   REBOOT_NEEDED=1
   systemctl restart soundpi-core || true
 fi
+
+# --- 6b. Streaming: Music Assistant + Tidal Connect -------------------------------------------
+if [ "$STREAMING" = 1 ]; then
+  step "Music Assistant (Spotify, Tidal, YouTube Music)"
+  # Der Debian-Squeezelite-Dienst würde als zweiter Player "$(hostname)" auftauchen
+  systemctl disable --now squeezelite >/dev/null 2>&1 || true
+  install -d -m 0755 "$DATA/music-assistant"
+  info "Lade Music Assistant (~600 MB, dauert beim ersten Mal einige Minuten) …"
+  docker pull -q ghcr.io/music-assistant/server:stable >/dev/null
+  systemctl enable -q soundpi-music-assistant soundpi-squeezelite
+  systemctl restart soundpi-music-assistant soundpi-squeezelite
+  set +e
+  "$APP/venv/bin/python" "$APP/scripts/ma-setup.py" --token-file "$DATA/ma-token" \
+    --credentials-file "$ETC/music-assistant.txt" --owner soundpi
+  rc=$?
+  if [ $rc = 4 ]; then  # Einrichtungsfenster abgelaufen -> Neustart, nochmal
+    systemctl restart soundpi-music-assistant
+    "$APP/venv/bin/python" "$APP/scripts/ma-setup.py" --token-file "$DATA/ma-token" \
+      --credentials-file "$ETC/music-assistant.txt" --owner soundpi
+    rc=$?
+  fi
+  set -e
+  if [ -f "$ETC/music-assistant.txt" ]; then
+    chgrp soundpi "$ETC/music-assistant.txt"; chmod 0640 "$ETC/music-assistant.txt"
+  fi
+  case $rc in
+    0) ok "Music Assistant läuft – Konten verbinden: am Display System → Streaming-Konten" ;;
+    3) warn "Music Assistant war schon eingerichtet – verbinden mit: sudo $APP/scripts/ma-setup.sh" ;;
+    *) warn "Music Assistant antwortet nicht – später: sudo $APP/scripts/ma-setup.sh" ;;
+  esac
+  systemctl restart soundpi-core || true
+else
+  systemctl disable --now soundpi-music-assistant soundpi-squeezelite >/dev/null 2>&1 || true
+fi
+
+if [ "$TIDAL" = 1 ]; then
+  step "Tidal Connect"
+  info "Tidal Connect für eigene Geräte gibt es nicht offiziell. Genutzt wird ein Community-Projekt"
+  info "(github.com/GioF71/tidal-connect) mit Programmdateien eines Hardware-Herstellers."
+  info "Es kann jederzeit aufhören zu funktionieren; Titel/Cover erscheinen nicht am Display."
+  info "Tidal geht auch ohne: über Music Assistant (Streaming-Ansicht) oder Bluetooth."
+  if confirm "Tidal Connect trotzdem installieren?" j; then
+    if [ ! -d "$APP/tidal-connect/.git" ]; then
+      git clone -q "$TIDAL_REPO" "$APP/tidal-connect"
+    fi
+    if ! { git -C "$APP/tidal-connect" fetch -q origin && git -C "$APP/tidal-connect" checkout -q "$TIDAL_COMMIT"; }; then
+      warn "Tidal-Connect-Stand $TIDAL_COMMIT nicht gefunden – nutze vorhandenen"
+    fi
+    install -m 0644 "$REPO_DIR/config/asound.conf" "$APP/tidal-connect/userconfig/asound.conf"
+    if docker pull -q edgecrush3r/tidal-connect:latest >/dev/null; then
+      systemctl enable -q soundpi-tidal-connect
+      systemctl restart soundpi-tidal-connect || true
+      ok "Tidal Connect: in der Tidal-App unter „Gerät auswählen“ → „Soundpi“"
+    else
+      warn "Tidal-Connect-Image nicht ladbar (Docker Hub) – später: sudo systemctl restart soundpi-tidal-connect"
+      systemctl enable -q soundpi-tidal-connect
+    fi
+  else
+    TIDAL=0
+  fi
+fi
+if [ "$TIDAL" = 0 ]; then systemctl disable --now soundpi-tidal-connect >/dev/null 2>&1 || true; fi
 
 # --- 7. Kiosk ------------------------------------------------------------------------------
 if [ "$KIOSK" = 1 ]; then

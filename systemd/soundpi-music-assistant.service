@@ -1,0 +1,19 @@
+[Unit]
+Description=Soundpi: Music Assistant (Spotify, Tidal, YouTube Music) in Docker
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f soundpi-music-assistant
+ExecStart=/usr/bin/docker run --rm --name soundpi-music-assistant --network host \
+  -v /var/lib/soundpi/music-assistant:/data \
+  ghcr.io/music-assistant/server:stable
+ExecStop=/usr/bin/docker stop -t 20 soundpi-music-assistant
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

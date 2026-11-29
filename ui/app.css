@@ -50,12 +50,12 @@ body { display: grid; grid-template-columns: var(--rail) 1fr; background: transp
   padding: 12px 0; background: rgba(0, 0, 0, .35); border-right: 1px solid var(--line);
 }
 .nav {
-  width: 76px; height: 70px; border-radius: 18px;
+  width: 76px; height: 64px; border-radius: 18px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em;
   transition: background .15s, color .15s;
 }
-.nav svg { font-size: 28px; }
+.nav svg { font-size: 26px; }
 .nav.active { background: var(--panel-2); color: var(--text); }
 .nav.active svg { color: var(--accent); }
 .nav:active { transform: scale(.96); }
@@ -324,3 +324,67 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 /* Scrollbars schlank halten (Touch) */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--panel-2); border-radius: 3px; }
+
+/* --- Streaming ------------------------------------------------------------ */
+#view-streaming.active { display: flex; flex-direction: column; gap: 12px; }
+.st-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.searchbox {
+  flex: 1; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px;
+  border-radius: 28px; background: var(--panel-2); color: var(--muted); font-size: 18px; text-align: left;
+}
+.searchbox svg { font-size: 24px; color: var(--accent); }
+.searchbox.filled { color: var(--text); font-weight: 700; }
+#st-services button { padding: 0 16px; }
+.cards {
+  flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 14px; align-content: start; padding-bottom: 8px;
+}
+.cards .empty { grid-column: 1 / -1; padding: 30px 20px; text-align: center; color: var(--muted); font-size: 17px; line-height: 1.55; }
+.cards .empty b { color: var(--text); }
+.mcard { text-align: left; display: flex; flex-direction: column; gap: 6px; min-width: 0; transition: transform .12s; }
+.mcard:active { transform: scale(.96); }
+.mcard .art {
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 16px; overflow: hidden;
+  display: grid; place-items: center; font-size: 34px; font-weight: 800; color: #fff;
+}
+.mcard .art.round { border-radius: 50%; }
+.mcard .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mcard b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcard small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svc { display: inline-block; padding: 1px 7px; border-radius: 7px; font-size: 11px; font-weight: 800; margin-right: 4px; }
+.svc.spotify { background: #1db95433; color: #1ed760; }
+.svc.tidal { background: #ffffff22; color: #e5e7eb; }
+.svc.ytmusic { background: #ff000033; color: #ff6b6b; }
+.group-title { grid-column: 1 / -1; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-top: 4px; }
+
+/* --- Bildschirmtastatur ---------------------------------------------------- */
+.kbd { justify-content: flex-end; padding: 18px; gap: 14px; background: rgba(5, 8, 12, .92); }
+.kbd-top { display: flex; gap: 12px; width: 100%; max-width: 980px; }
+.kbd-input {
+  flex: 1; height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 22px;
+  border-radius: 30px; background: var(--panel-2); font-size: 24px; font-weight: 700;
+}
+.kbd-input svg { font-size: 26px; color: var(--accent); }
+.caret { width: 2px; height: 30px; background: var(--accent); animation: blink 1s infinite; margin-left: -10px; }
+.kbd-keys { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 980px; }
+.kbd-row { display: flex; gap: 8px; justify-content: center; }
+.kbd-row button {
+  flex: 1; max-width: 82px; height: 64px; border-radius: 14px; background: var(--panel-2);
+  font-size: 24px; font-weight: 600; display: grid; place-items: center;
+}
+.kbd-row button:active { background: var(--accent); color: var(--accent-ink); }
+.kbd-row button.wide { max-width: 150px; font-size: 18px; }
+.kbd-row button.space { max-width: 420px; flex: 5; }
+.kbd-row button.go { max-width: 200px; flex: 2; background: var(--accent); color: var(--accent-ink); font-size: 20px; font-weight: 800; }
+
+/* --- Dialoge / System-Ergänzungen ------------------------------------------- */
+.dialog.wide { width: 620px; }
+.dialog .big { font-size: 26px; font-weight: 800; color: var(--accent); margin: 6px 0 14px; word-break: break-all; }
+.dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 20px; margin: 0 0 18px; }
+.dialog dt { color: var(--muted); }
+.dialog dd { margin: 0; font-weight: 700; font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+.dialog ol { margin: 0 0 18px; padding-left: 22px; font-size: 17px; line-height: 1.6; color: var(--muted); }
+.actions.one { grid-template-columns: 1fr; margin-top: 12px; }
+#bt-devices { margin-top: 8px; }
+#bt-devices button { margin-left: auto; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--panel-2); font-size: 13px; font-weight: 700; }
+.btn.pairing { animation: pulse 1.2s infinite; }

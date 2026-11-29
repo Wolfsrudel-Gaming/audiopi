@@ -8,15 +8,25 @@ TARGET_USER="${SUDO_USER:-}"
 
 ask() { local a; read -r -p "? $1 [j/N] " a </dev/tty || a=""; [[ "$a" =~ ^[jJyY] ]]; }
 
-systemctl disable --now soundpi-voice soundpi-core soundpi-mixer 2>/dev/null || true
-rm -f /etc/systemd/system/soundpi-{core,voice,mixer}.service /etc/sudoers.d/soundpi /etc/tmpfiles.d/soundpi.conf
+systemctl disable --now soundpi-voice soundpi-core soundpi-mixer soundpi-squeezelite \
+  soundpi-music-assistant soundpi-tidal-connect 2>/dev/null || true
+rm -f /etc/systemd/system/soundpi-{core,voice,mixer,squeezelite,music-assistant,tidal-connect}.service \
+  /etc/systemd/system/bluealsa.service.d/soundpi.conf /etc/systemd/system/bluealsa-aplay.service.d/soundpi.conf \
+  /etc/sudoers.d/soundpi /etc/tmpfiles.d/soundpi.conf
+if command -v docker >/dev/null; then
+  docker rm -f soundpi-music-assistant soundpi-tidal-connect >/dev/null 2>&1 || true
+  if ask "Docker-Images von Music Assistant und Tidal Connect löschen (~1 GB)?"; then
+    docker rmi ghcr.io/music-assistant/server:stable edgecrush3r/tidal-connect:latest >/dev/null 2>&1 || true
+  fi
+fi
 systemctl daemon-reload
 rm -rf /opt/soundpi /run/soundpi
 if [ -n "$TARGET_USER" ]; then
   H="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
   rm -f "$H/.config/autostart/soundpi-kiosk.desktop" \
         "$H/.config/wireplumber/wireplumber.conf.d/51-soundpi.conf" \
-        "$H/.config/wireplumber/main.lua.d/51-soundpi.lua"
+        "$H/.config/wireplumber/main.lua.d/51-soundpi.lua" \
+        "$H/.config/wireplumber/bluetooth.lua.d/51-soundpi.lua"
 fi
 echo "Soundpi-Dienste und Programm entfernt."
 
@@ -28,4 +38,4 @@ for f in /boot/firmware/config.txt /boot/firmware/cmdline.txt; do
     mv "$f.bak" "$f"; echo "  $f wiederhergestellt – Neustart nötig"
   fi
 done
-echo "Fertig. Behalten: /etc/soundpi, /srv/soundpi/music, /var/lib/soundpi"
+echo "Fertig. Behalten: /etc/soundpi, /srv/soundpi/music, /var/lib/soundpi (inkl. Music-Assistant-Daten)"

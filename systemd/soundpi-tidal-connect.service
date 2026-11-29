@@ -1,0 +1,28 @@
+[Unit]
+Description=Soundpi: Tidal Connect (inoffiziell, Docker, github.com/GioF71/tidal-connect)
+After=docker.service network-online.target sound.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f soundpi-tidal-connect
+# --ipc host: teilt den ALSA-dmix-Speicher mit den anderen Diensten (sonst "Gerät belegt")
+ExecStart=/usr/bin/docker run --rm --name soundpi-tidal-connect --network host --ipc host \
+  --device /dev/snd \
+  -v /opt/soundpi/tidal-connect/assets:/assets:ro \
+  -v /opt/soundpi/tidal-connect/userconfig:/userconfig:ro \
+  -v /opt/soundpi/tidal-connect/bin/common.sh:/common.sh:ro \
+  -v /opt/soundpi/tidal-connect/bin/entrypoint.sh:/entrypoint.sh:ro \
+  -v /var/run/dbus:/var/run/dbus \
+  -e FRIENDLY_NAME=Soundpi -e MODEL_NAME=Soundpi \
+  -e FORCE_PLAYBACK_DEVICE=music -e ENABLE_GENERATED_TONE=no -e ENABLE_SOFTVOLUME=no \
+  -e SLEEP_TIME_SEC=3 -e RESTART_ON_FAIL=1 -e RESTART_WAIT_SEC=10 -e LOG_LEVEL=3 \
+  edgecrush3r/tidal-connect:latest
+ExecStop=/usr/bin/docker stop soundpi-tidal-connect
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

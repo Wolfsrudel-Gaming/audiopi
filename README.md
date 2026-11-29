@@ -1,14 +1,16 @@
 # Soundpi – smarter Lautsprecher mit Touch-Display
 
 Raspberry Pi 4 + WM8960 Audio HAT + 7"-Touch-Display (1024×600) als eigenständiger
-Lautsprecher: **Spotify Connect, AirPlay, Webradio, eigene Musik** – bedienbar per Touch
-und per **Sprache, komplett offline** (kein Google, keine Amazon-Cloud).
+Lautsprecher: **Spotify, Tidal, YouTube Music, AirPlay, Bluetooth, Webradio, eigene Musik** –
+bedienbar per Touch und per **Sprache, komplett offline** (kein Google, keine Amazon-Cloud).
 
 ![Jetzt läuft](docs/screenshots/now.png)
 
-| Ruhebildschirm | Radio | Sprachbefehl |
+| Streaming | Suche | Ruhebildschirm |
 |---|---|---|
-| ![](docs/screenshots/idle.png) | ![](docs/screenshots/radio.png) | ![](docs/screenshots/voice.png) |
+| ![](docs/screenshots/streaming.png) | ![](docs/screenshots/keyboard.png) | ![](docs/screenshots/idle.png) |
+| **Radio** | **Sprachbefehl** | **Bluetooth** |
+| ![](docs/screenshots/radio.png) | ![](docs/screenshots/voice.png) | ![](docs/screenshots/bluetooth.png) |
 
 ## Installation
 
@@ -25,12 +27,36 @@ geänderte Systemdatei als `<datei>.bak` und kann jederzeit erneut ausgeführt w
 eigene Einstellungen bleiben). Danach einmal neu starten – fertig.
 
 Optionen: `--no-voice` (ohne Sprachsteuerung), `--no-kiosk` (keine Vollbild-Oberfläche),
-`--no-boot-config` (config.txt nicht anfassen). Entfernen: `sudo ./uninstall.sh`.
+`--no-boot-config` (config.txt nicht anfassen), `--no-streaming` (ohne Music Assistant),
+`--no-tidal` (ohne Tidal Connect), `--no-bluetooth`. Entfernen: `sudo ./uninstall.sh`.
+
+### Einmalig: Streaming-Konten verbinden
+
+Spotify, Tidal und YouTube Music laufen über [Music Assistant](https://www.music-assistant.io/)
+(Docker, installiert der Installer). Die Konten verbindest du einmal am Handy oder PC:
+
+1. Am Display **System → Streaming-Konten → Konten verbinden …** antippen – dort stehen
+   Adresse (`http://<IP>:8095`) und Zugangsdaten.
+2. Im Browser anmelden → *Einstellungen → Musikanbieter* → Spotify, Tidal, YouTube Music hinzufügen
+   und jeweils mit deinem (Premium-)Konto anmelden.
+3. Fertig: Playlists, Alben und Künstler erscheinen am Display unter **Streaming**.
+
+YouTube Music hat keine offizielle Schnittstelle. Music Assistant braucht dafür ein Browser-Cookie
+(und ggf. ein „PO-Token“), siehe [Anleitung](https://www.music-assistant.io/music-providers/youtube-music/).
+Diese Anmeldung läuft gelegentlich ab und muss dann erneuert werden.
 
 ## Bedienen
 
-- **Spotify / AirPlay:** Am Handy als Lautsprecher „Soundpi“ wählen. Titel, Cover und
-  Fortschritt erscheinen auf dem Display.
+- **Streaming (Spotify, Tidal, YouTube Music):** Am Display unter **Streaming** Playlists/Alben
+  antippen oder suchen (Bildschirmtastatur) – oder per Sprache. Spielt direkt auf dem Soundpi,
+  das Handy wird nicht gebraucht.
+- **Vom Handy senden:**
+  - Spotify-App → Geräte → „Soundpi“ (Spotify Connect)
+  - Tidal-App → Gerät auswählen → „Soundpi“ (Tidal Connect, inoffiziell; ohne Titelanzeige)
+  - **Bluetooth** (z. B. YouTube Music am Android-Handy): einmal **System → Bluetooth → Handy
+    koppeln** antippen (oder „Bluetooth koppeln“ sagen), dann am Handy „Soundpi“ wählen.
+    Danach verbindet sich das Handy direkt. Titel, Play/Pause und Skip gehen auch am Display.
+  - AirPlay (iPhone/Mac): „Soundpi“ wählen.
 - **Radio:** Sender antippen oder sagen. Sender in `/etc/soundpi/config.toml` anpassen.
 - **Eigene Musik:** Dateien nach `/srv/soundpi/music` (bzw. `~/Musik`) kopieren – die Bibliothek
   aktualisiert sich automatisch.
@@ -46,6 +72,8 @@ Mikrofon-Symbol tippen.
 |---|---|
 | Radio | „Spiel Deutschlandfunk“, „Spiel Radio Eins Live“, „Mach Radio an“ |
 | Musik | „Spiel Musik“, „Spiel Queen“, „Spiel das Album Abbey Road“, „Spiel die Playlist Sonntag“ |
+| Streaming | „Spiel Queen auf Spotify“, „Spiel Adele auf Tidal“, „Spiel die Playlist Chill bei YouTube Music“ |
+| Bluetooth | „Bluetooth koppeln“, „Bluetooth trennen“ |
 | Steuerung | „Stopp“, „Pause“, „Weiter“, „Nächstes Lied“, „Vorheriges Lied“ |
 | Lautstärke | „Lauter“, „Viel leiser“, „Lautstärke auf vierzig“, „Stumm“ |
 | Timer | „Stell einen Timer auf fünf Minuten“, „Timer eine halbe Stunde“, „Wie lange noch?“, „Timer abbrechen“ |
@@ -59,9 +87,13 @@ abschalten – dann wird nichts aufgenommen.
 ## Wie es aufgebaut ist
 
 ```
- Handy ──Spotify──► raspotify ──┐                         ┌──────────── Display (Chromium-Kiosk)
- Handy ──AirPlay──► shairport ──┼─► ALSA "music" ─┐       │  HTTP + WebSocket
- Radio/Dateien ──► MPD ─────────┘  (Softvol,      ├─dmix─► WM8960 ─► Lautsprecher / 3,5 mm
+ Spotify/Tidal/YT Music ─► Music Assistant ─► Squeezelite ─┐
+ Handy ──Tidal Connect──► tidal-connect (Docker) ──────────┤
+ Handy ──Bluetooth──────► bluez-alsa ──────────────────────┤      ┌──── Display (Chromium-Kiosk)
+ Handy ──Spotify──► raspotify ──┐                          │      │  HTTP + WebSocket
+ Handy ──AirPlay──► shairport ──┼─► ALSA "music" ◄─────────┘      │
+ Radio/Dateien ──► MPD ─────────┘  (Softvol,      ┐               │
+                                     Ducking)     ├─dmix─► WM8960 ─► Lautsprecher / 3,5 mm
                                      Ducking)     │
                    soundpi-core ─► ALSA "voice" ──┘       ▲
                      │  ▲  (Player, API, Assistent, Piper-TTS)
@@ -72,6 +104,11 @@ abschalten – dann wird nichts aufgenommen.
 
 - **soundpi-core** (`soundpi/core.py`): Web-Oberfläche, REST/WebSocket-API, verwaltet die Quellen
   (pausiert die anderen, wenn eine startet), führt Sprachbefehle aus und antwortet mit Piper.
+- **Music Assistant** (Docker, `soundpi-music-assistant`): hält die Streaming-Konten; spielt auf
+  dem Player „Soundpi“ (`soundpi-squeezelite` → ALSA „music“). soundpi-core spricht dessen
+  WebSocket-API über einen eigenen kleinen Client (`soundpi/ma_client.py`, läuft ab Python 3.11).
+- **Bluetooth** (`soundpi/sources/bluetooth.py`): Ton über bluez-alsa, Titel/Steuerung über
+  BlueZ (AVRCP). Gekoppelt wird nur im Kopplungsmodus (2 Minuten), danach gilt das Gerät als vertraut.
 - **soundpi-voice** (`soundpi/voice.py`): Mikrofon → Weckwort → Spracherkennung → `POST /api/voice/command`.
   Zwei Erkenner laufen parallel (freier Text + fester Befehlswortschatz), das macht kurze
   Befehle wie „Stopp“ deutlich zuverlässiger.
@@ -113,13 +150,21 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Weckwort reagiert schlecht | Mikro-Pegel in `alsamixer` (Capture), `wake_threshold` in config.toml anpassen |
 | Display bleibt schwarz/Browser fehlt | `journalctl -u soundpi-core -n 50`; Kiosk-Start: `~/.config/autostart/soundpi-kiosk.desktop` |
 | Gelbes Blitz-Symbol / Aussetzer | `vcgencmd get_throttled` ≠ `0x0` → Display separat mit 5 V versorgen |
+| Streaming-Ansicht leer / „nicht verbunden“ | `systemctl status soundpi-music-assistant soundpi-squeezelite`; Token neu: `sudo /opt/soundpi/scripts/ma-setup.sh` |
+| Tidal Connect taucht nicht auf | `journalctl -u soundpi-tidal-connect -n 50` (inoffiziell – kann durch Tidal-Änderungen ausfallen) |
+| Bluetooth-Ton stockt | WLAN und Bluetooth teilen sich die Antenne des Pi 4 – 5-GHz-WLAN nutzen oder Abstand verringern |
 | Überblick | `/opt/soundpi/scripts/status.sh` |
 
 ## Grenzen (bewusst)
 
-- **Spotify** lässt sich lokal nur anzeigen, nicht pausieren/skippen (librespot bietet dafür keine
-  Schnittstelle) – gesteuert wird in der Spotify-App. „Stopp“ per Sprache trennt Spotify nicht.
-  Startet eine andere Quelle, wird Spotify getrennt.
+- **Spotify Connect** (vom Handy aus) lässt sich lokal nur anzeigen, nicht pausieren/skippen –
+  gesteuert wird in der Spotify-App. Startet eine andere Quelle, wird Spotify getrennt.
+  Volle Steuerung am Display und per Sprache gibt es über die **Streaming**-Ansicht (Music Assistant).
+- **Tidal Connect** ist inoffiziell (Programmdateien eines Hardware-Herstellers im Community-Projekt
+  [GioF71/tidal-connect](https://github.com/GioF71/tidal-connect)): keine Titelanzeige, kann jederzeit
+  ausfallen. Stabiler ist Tidal über die Streaming-Ansicht.
+- **YouTube Music** hat keine offizielle Schnittstelle (Cookie-Anmeldung in Music Assistant, die ab und
+  zu erneuert werden muss). Zuverlässig vom Android-Handy: Bluetooth.
 - Sprachbefehle verstehen nur die oben genannten Muster (regelbasiert, offline). Freie Fragen
   („Wer war Goethe?“) gehen nicht – das ist ein Kandidat für Phase 3 mit Home Assistant.
 - Das kleine Vosk-Modell versteht deutliche Sprache aus 1–3 m gut; bei Musik in voller Lautstärke

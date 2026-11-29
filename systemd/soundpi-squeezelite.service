@@ -1,0 +1,16 @@
+[Unit]
+Description=Soundpi: Player "Soundpi" für Music Assistant (Squeezelite)
+After=sound.target network-online.target soundpi-music-assistant.service
+Wants=soundpi-music-assistant.service
+
+[Service]
+Type=simple
+User=soundpi
+Group=audio
+# -o music: ALSA-Gerät mit Ducking   -C 5: Gerät nach 5 s Pause freigeben
+ExecStart=/usr/bin/squeezelite -n Soundpi -o music -s 127.0.0.1 -C 5
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

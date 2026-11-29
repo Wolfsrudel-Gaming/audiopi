@@ -56,3 +56,25 @@ def test_parse(text, name, slots):
     assert intent.name == name, intent
     for key, value in slots.items():
         assert intent.slots.get(key) == value, intent
+
+
+@pytest.mark.parametrize("text,query,service", [
+    ("spiel queen auf spotify", "queen", "spotify"),
+    ("spiel musik von adele auf tidal", "adele", "tidal"),
+    ("spiel die playlist chill bei youtube music", "chill", "ytmusic"),
+    ("spiele das album thriller von spotify", "thriller", "spotify"),
+    ("spiel billie eilish auf youtube", "billie eilish", "ytmusic"),
+])
+def test_play_with_service(text, query, service):
+    intent = parse(text)
+    assert intent.name == "play_query", intent
+    assert intent.slots == {"query": query, "service": service}
+
+
+@pytest.mark.parametrize("text,name", [
+    ("bluetooth koppeln", "bt_pair"),
+    ("mach bluetooth an", "bt_pair"),
+    ("bluetooth trennen", "bt_disconnect"),
+])
+def test_bluetooth_intents(text, name):
+    assert parse(text).name == name

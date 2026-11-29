@@ -201,8 +201,18 @@ class Assistant:
         await lib.play_library(playlist=name)
         return f"Ich spiele die Playlist {name}."
 
-    async def _i_play_query(self, query: str) -> str:
+    async def _i_play_query(self, query: str, service: str | None = None) -> str:
+        """Reihenfolge: Radiosender (genau) -> eigene Musik -> Streaming -> Sender (ähnlich)."""
+        from .sources.music_assistant import SERVICE_LABELS
         player = self.app.player
+        ma = self.app.streaming
+        if service:
+            label = SERVICE_LABELS.get(service, service)
+            if not ma or not ma.connected:
+                return f"{label} ist über Music Assistant noch nicht eingerichtet."
+            found = await ma.search_and_play(query, service)
+            return f"Ich spiele {found} auf {label}." if found else \
+                f"Auf {label} habe ich zu {query} nichts gefunden."
         station = player.find_station(query, cutoff=0.8)
         if station:
             return await self._start_station(station)
@@ -211,10 +221,32 @@ class Assistant:
             found = await lib.search_and_play(query)
             if found:
                 return f"Ich spiele {found}."
+        if ma and ma.connected:
+            found = await ma.search_and_play(query)
+            if found:
+                label = ma.extra.get("service_label")
+                return f"Ich spiele {found}" + (f" von {label}." if label and label != "Musik" else ".")
         station = player.find_station(query, cutoff=0.55)
         if station:
             return await self._start_station(station)
         return f"Zu {query} habe ich leider nichts gefunden."
+
+    # -- Bluetooth ------------------------------------------------------------------
+
+    async def _i_bt_pair(self) -> str:
+        bt = self.app.bluetooth
+        if not bt or not bt.connected:
+            return "Bluetooth ist nicht verfügbar."
+        await bt.set_pairing(True)
+        return (f"Bluetooth ist für {bt.pair_timeout // 60} Minuten sichtbar. "
+                f"Wähle am Handy {bt.name}.")
+
+    async def _i_bt_disconnect(self) -> str:
+        bt = self.app.bluetooth
+        if not bt or not bt.connected or not bt.info()["devices"]:
+            return "Es ist kein Bluetooth-Gerät verbunden."
+        await bt.disconnect()
+        return "Bluetooth getrennt."
 
     # -- Info ---------------------------------------------------------------------
 

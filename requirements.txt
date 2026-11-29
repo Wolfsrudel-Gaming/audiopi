@@ -1,6 +1,7 @@
-# Laufzeit (installiert install.sh in /opt/soundpi/venv)
+# Laufzeit (installiert install.sh in /opt/soundpi/venv) – läuft mit Python 3.11 (Bookworm) und 3.13 (Trixie)
 aiohttp>=3.9
 python-mpd2>=3.1
+dbus-fast>=2.0          # Bluetooth (BlueZ über D-Bus)
 # Sprachsteuerung
 numpy
 vosk
@@ -8,3 +9,6 @@ piper-tts
 onnxruntime
 # openwakeword wird mit --no-deps installiert (tflite-runtime fehlt für neue Python-Versionen):
 #   pip install --no-deps openwakeword && pip install scipy scikit-learn tqdm requests
+#
+# Music Assistant: eigener schlanker Client (soundpi/ma_client.py) – der offizielle
+# music-assistant-client braucht Python >= 3.13.

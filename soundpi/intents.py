@@ -104,6 +104,7 @@ von die der das den ein eine einen bitte mal noch jetzt
 timer wecker minute minuten sekunde sekunden stunde stunden halbe viertelstunde stell stelle
 für abbrechen löschen wie lange spät ist es uhr uhrzeit welcher tag datum heute
 wetter morgen was läuft gerade kannst du hilfe
+auf bei über spotify tidal youtube bluetooth koppeln verbinden trennen
 """.split() + list(_UNITS) + list(_TEENS) + list(_TENS) + ["hundert", "und"]
 
 
@@ -123,6 +124,12 @@ def parse(raw: str) -> Intent:
 
     def intent(name: str, **slots) -> Intent:
         return Intent(name, slots, raw)
+
+    # --- Bluetooth --------------------------------------------------------
+    if _has(text, "bluetooth", "blue tooth", "blutooth"):
+        if _has(text, "trennen", "aus", "beenden", "abmelden"):
+            return intent("bt_disconnect")
+        return intent("bt_pair")
 
     # --- Alarm / Timer ----------------------------------------------------
     if _has(text, "timer", "wecker", "kurzzeitwecker", "eieruhr"):
@@ -192,8 +199,27 @@ def parse(raw: str) -> Intent:
     return Intent("unknown", {}, raw)
 
 
+# "… auf Spotify", "… von Tidal", "… bei YouTube Music"
+_SERVICE_RE = re.compile(
+    r"\s+(?:auf|bei|über|von|mit|aus|in)\s+(?:der |dem )?"
+    r"(spotify|tidal|youtube(?: music)?|you tube(?: music)?|yt music)$")
+SERVICE_DOMAINS = {"spotify": "spotify", "tidal": "tidal"}
+
+
+def _service(word: str) -> str:
+    return SERVICE_DOMAINS.get(word, "ytmusic")
+
+
 def _parse_play(rest: str, intent) -> Intent:
     rest = re.sub(r"^(?:etwas|was|irgendwas|ein bisschen|ein wenig)\s*", "", rest)
+    m = _SERVICE_RE.search(rest)
+    if m:
+        service = _service(m.group(1))
+        query = rest[:m.start()].strip()
+        query = re.sub(r"^(?:musik|lieder|songs|das album|album|die playlist|playlist|was|etwas)"
+                       r"(?: (?:von|vom))?\s*", "", query)
+        query = re.sub(r"^(?:von|vom|das|den|die|der) ", "", query).strip()
+        return intent("play_query", query=query, service=service)
     if rest in ("", "musik", "die musik", "meine musik", "lieder", "songs", "zufällig",
                 "zufallsmusik", "irgendwas", "mix", "shuffle"):
         return intent("play_library")

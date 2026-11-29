@@ -26,6 +26,17 @@ vosk_wake_words = ["computer"]
 command_timeout = 7.0         # max. Sekunden für einen Befehl
 silence_timeout = 1.2         # Sekunden Stille = Befehl zu Ende
 
+[music_assistant]
+# Spotify, Tidal, YouTube Music: Konten in der Music-Assistant-Weboberfläche verbinden
+# (am Display: System → Streaming-Konten zeigt Adresse und Zugangsdaten)
+enabled = true
+# Reihenfolge = Vorrang bei "Spiel …" ohne Dienstangabe ("Spiel Queen" -> zuerst Spotify)
+services = ["spotify", "tidal", "ytmusic"]
+
+[bluetooth]
+enabled = true
+pair_timeout = 120            # Sekunden sichtbar nach "Handy koppeln"
+
 [ui]
 idle_clock_after = 90         # Sekunden Pause -> große Uhr
 dim_after = 600               # Sekunden ohne Berührung (und ohne Musik) -> abdunkeln, 0 = nie

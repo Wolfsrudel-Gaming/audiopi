@@ -24,6 +24,10 @@ const ICONS = {
   minus: "M19 13H5v-2h14v2z",
   power: "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0119 12a7 7 0 11-11.42-5.42L6.17 5.17A8.93 8.93 0 003 12a9 9 0 0018 0c0-2.74-1.23-5.18-3.17-6.83z",
   restart: "M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z",
+  cloud: "M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z",
+  search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+  bluetooth: "M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z",
+  backspace: "M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z",
   airplay: "M6 22h12l-6-6-6 6zM21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4v-2H3V5h18v12h-4v2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z",
 };
 
@@ -103,6 +107,7 @@ function applyState(st) {
   renderVoice(prev);
   renderTimers();
   renderStations();
+  renderBluetooth();
   $("#mic").classList.toggle("muted", st.mic_muted);
   setIcon($("#mic"), st.mic_muted ? "micoff" : "mic");
   $("#mic-off-chip").classList.toggle("hidden", !st.mic_muted);
@@ -112,7 +117,7 @@ function applyState(st) {
 }
 
 /* --- Navigation ----------------------------------------------------------------- */
-const TITLES = { now: "Jetzt", radio: "Radio", library: "Musik", timer: "Timer", system: "System" };
+const TITLES = { now: "Jetzt", radio: "Radio", streaming: "Streaming", library: "Musik", timer: "Timer", system: "System" };
 let view = "now";
 function show(v) {
   view = v;
@@ -120,11 +125,12 @@ function show(v) {
   $$(".view").forEach((s) => s.classList.toggle("active", s.id === `view-${v}`));
   $("#view-title").textContent = TITLES[v];
   if (v === "library") loadLibrary();
+  if (v === "streaming") loadStreaming();
   if (v === "system") loadSystem();
 }
 
 /* --- Jetzt läuft ------------------------------------------------------------------ */
-const SOURCE_LABEL = { mpd: "Musik", airplay: "AirPlay", spotify: "Spotify", demo: "Demo" };
+const SOURCE_LABEL = { mpd: "Musik", airplay: "AirPlay", spotify: "Spotify Connect", bluetooth: "Bluetooth", demo: "Demo" };
 
 function renderNow() {
   const n = S.now || {};
@@ -154,7 +160,7 @@ function renderNow() {
     img.classList.remove("hidden"); fb.classList.add("hidden");
   } else {
     img.classList.add("hidden"); fb.classList.remove("hidden");
-    $("span", fb).textContent = isRadio ? n.station || n.album : "";
+    $("span", fb).textContent = isRadio ? n.station || n.album : n.source === "bluetooth" ? n.client || "Bluetooth" : "";
   }
 
   const caps = new Set(n.caps || []);
@@ -297,6 +303,160 @@ async function loadLibrary() {
   list.scrollTop = 0;
 }
 
+/* --- Streaming (Music Assistant) ---------------------------------------------- */
+const st = { tab: "playlists", service: "", query: "" };
+const TYPE_LABEL = { artist: "Künstler", album: "Album", playlist: "Playlist", track: "Titel" };
+const SVC_SHORT = { spotify: "Spotify", tidal: "Tidal", ytmusic: "YouTube" };
+
+function mcard(it) {
+  const art = it.image
+    ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+  const svc = SVC_SHORT[it.service] ? `<span class="svc ${it.service}">${SVC_SHORT[it.service]}</span>` : "";
+  const sub = [TYPE_LABEL[it.type], it.subtitle].filter(Boolean).join(" · ");
+  return `<button class="mcard" data-uri="${esc(it.uri)}" data-type="${esc(it.type)}">
+    <span class="art${it.type === "artist" ? " round" : ""}" style="${badgeStyle(it.name)}">${esc(initials(it.name))}${art}</span>
+    <b>${esc(it.name)}</b><small>${svc}${esc(sub)}</small></button>`;
+}
+
+async function streamingHelp() {
+  const grid = $("#st-grid");
+  grid.innerHTML = `<div class="empty">Music Assistant ist noch nicht verbunden oder es ist noch kein Konto eingerichtet.<br>
+    Unter <b>System → Streaming-Konten</b> steht, wie du Spotify, Tidal und YouTube Music verbindest.</div>`;
+}
+
+async function loadStreaming() {
+  const grid = $("#st-grid");
+  $("#st-query").textContent = st.query || "Suchen in Spotify, Tidal, YouTube Music …";
+  $("#st-search").classList.toggle("filled", !!st.query);
+  $("#st-clear").classList.toggle("hidden", !st.query);
+  $("#st-tabs").classList.toggle("hidden", !!st.query);
+  $$("#st-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === st.tab));
+  $$("#st-services button").forEach((b) => b.classList.toggle("active", b.dataset.service === st.service));
+  if (!S || !S.streaming || !S.streaming.available) { streamingHelp(); return; }
+  grid.innerHTML = `<div class="empty">Lade …</div>`;
+  let items;
+  try {
+    items = st.query
+      ? await api(`/api/streaming/search?q=${encodeURIComponent(st.query)}&service=${st.service}`)
+      : (await api(`/api/streaming/library/${st.tab}`)).filter((i) => !st.service || i.service === st.service);
+  } catch (e) { streamingHelp(); return; }
+  if (!items.length) {
+    grid.innerHTML = `<div class="empty">${st.query ? `Nichts gefunden für <b>${esc(st.query)}</b>.`
+      : "In deiner Bibliothek ist hier noch nichts.<br>Tipp: oben suchen – oder in der Spotify/Tidal/YouTube-App Favoriten anlegen."}</div>`;
+    return;
+  }
+  if (st.query) {
+    const groups = ["artist", "playlist", "album", "track"];
+    grid.innerHTML = groups.map((g) => {
+      const part = items.filter((i) => i.type === g);
+      return part.length ? `<div class="group-title">${{ artist: "Künstler", playlist: "Playlists", album: "Alben", track: "Titel" }[g]}</div>` + part.map(mcard).join("") : "";
+    }).join("");
+  } else grid.innerHTML = items.map(mcard).join("");
+  grid.scrollTop = 0;
+}
+
+function initStreaming() {
+  $("#st-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.tab = b.dataset.tab; loadStreaming();
+  });
+  $("#st-services").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    st.service = b.dataset.service; loadStreaming();
+  });
+  $("#st-search").onclick = () => keyboard(st.query, (text) => { st.query = text.trim(); loadStreaming(); });
+  $("#st-clear").onclick = () => { st.query = ""; loadStreaming(); };
+  $("#st-grid").addEventListener("click", safe(async (e) => {
+    const c = e.target.closest(".mcard"); if (!c) return;
+    await api("/api/streaming/play", { uri: c.dataset.uri, type: c.dataset.type });
+    show("now");
+  }));
+  $("#st-login").onclick = safe(showLogin);
+}
+
+async function showLogin() {
+  const r = await api("/api/streaming/login");
+  const creds = r.user ? `<dl><dt>Benutzer</dt><dd>${esc(r.user)}</dd><dt>Passwort</dt><dd>${esc(r.password || "(nur am Display sichtbar)")}</dd></dl>` : "";
+  $("#info-body").innerHTML = `
+    <p>Konten verbindest du am Handy oder PC (im selben WLAN):</p>
+    <div class="big">${esc(r.url || "http://<IP-des-Soundpi>:8095")}</div>
+    ${creds}
+    <ol><li>Adresse öffnen und anmelden</li>
+    <li>Einstellungen → Musikanbieter → <b>Spotify</b>, <b>Tidal</b> bzw. <b>YouTube Music</b> hinzufügen</li>
+    <li>Mit deinem Konto anmelden – fertig, die Bibliothek erscheint hier unter „Streaming“</li></ol>`;
+  $("#info").classList.remove("hidden");
+}
+
+/* --- Bildschirmtastatur ----------------------------------------------------------- */
+const KEYS = [
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ß"],
+  ["q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü"],
+  ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä"],
+  ["y", "x", "c", "v", "b", "n", "m", "-", "'", "&", "BS"],
+  ["SPACE", "GO"],
+];
+let kbdDone = null;
+function keyboard(initial, done) {
+  kbdDone = done;
+  $("#kbd-text").textContent = initial || "";
+  $("#kbd").classList.remove("hidden");
+}
+function initKeyboard() {
+  $("#kbd-keys").innerHTML = KEYS.map((row) => `<div class="kbd-row">${row.map((k) => {
+    if (k === "BS") return `<button data-k="BS" class="wide" aria-label="Löschen">${icon("backspace")}</button>`;
+    if (k === "SPACE") return `<button data-k=" " class="space">Leerzeichen</button>`;
+    if (k === "GO") return `<button data-k="GO" class="go">Suchen</button>`;
+    return `<button data-k="${esc(k)}">${esc(k)}</button>`;
+  }).join("")}</div>`).join("");
+  const text = $("#kbd-text");
+  $("#kbd-keys").addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.k;
+    if (k === "BS") text.textContent = text.textContent.slice(0, -1);
+    else if (k === "GO") { $("#kbd").classList.add("hidden"); if (kbdDone) kbdDone(text.textContent); }
+    else if (text.textContent.length < 60) text.textContent += k;
+  });
+  $("#kbd-close").onclick = () => $("#kbd").classList.add("hidden");
+}
+
+/* --- Bluetooth -------------------------------------------------------------------- */
+let pairTimer = null;
+function renderBluetooth() {
+  const bt = S.bluetooth;
+  const btn = $("#bt-pair");
+  if (!bt || !bt.available) {
+    $("#bt-status").textContent = bt ? `Nicht verfügbar – ${bt.status}` : "Nicht eingerichtet";
+    $("#bt-devices").innerHTML = "";
+    btn.disabled = true;
+    return;
+  }
+  btn.disabled = false;
+  const connected = bt.devices.filter((d) => d.connected);
+  $("#bt-status").textContent = bt.pairing
+    ? `Sichtbar als „${bt.name}“ – jetzt am Handy unter Bluetooth „${bt.name}“ wählen.`
+    : connected.length ? `Verbunden mit ${connected.map((d) => d.name).join(", ")}` : "Bereit. Zum ersten Verbinden auf „Handy koppeln“ tippen.";
+  btn.classList.toggle("pairing", bt.pairing);
+  $("span", btn).textContent = bt.pairing ? `Sichtbar (${bt.pairing_left} s) – beenden` : "Handy koppeln";
+  $("#bt-devices").innerHTML = bt.devices.map((d) => `<li class="${d.connected ? "active" : ""}"><i></i>${esc(d.name)}
+    ${d.connected ? `<button data-bt="disconnect" data-path="${esc(d.path)}">Trennen</button>`
+                  : `<button data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</li>`).join("");
+  clearTimeout(pairTimer);
+  if (bt.pairing) pairTimer = setTimeout(() => { if (S.bluetooth) { S.bluetooth.pairing_left = Math.max(0, S.bluetooth.pairing_left - 1); S.bluetooth.pairing = S.bluetooth.pairing_left > 0; renderBluetooth(); } }, 1000);
+}
+function initBluetooth() {
+  $("#bt-pair").onclick = safe(async () => {
+    const on = !(S.bluetooth && S.bluetooth.pairing);
+    await api("/api/bluetooth/pairing", { on });
+    if (on) toast(`Am Handy unter Bluetooth „${S.bluetooth.name}“ wählen`);
+  });
+  $("#bt-devices").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-bt]"); if (!b) return;
+    if (b.dataset.bt === "forget" && !(await confirmDialog("Gerät entfernen?"))) return;
+    await api(`/api/bluetooth/${b.dataset.bt}`, { path: b.dataset.path });
+  }));
+}
+
 /* --- Timer ----------------------------------------------------------------------- */
 let stepMinutes = 5;
 function renderTimers() {
@@ -372,6 +532,10 @@ async function loadSystem() {
   $("#sys-status").innerHTML = rows.map(([k, v, bad]) => `<dt>${k}</dt><dd class="${bad ? "bad" : ""}">${esc(v)}</dd>`).join("");
   $("#sys-services").innerHTML = Object.entries(info.services || {}).map(([name, st]) =>
     `<li class="${st === "active" ? "active" : st === "failed" ? "failed" : ""}"><i></i>${esc(name)}<em>${esc(st)}</em></li>`).join("");
+  const s = S && S.streaming;
+  $("#st-status").textContent = !s ? "Nicht installiert" : s.available
+    ? "Music Assistant verbunden. Hier Spotify, Tidal und YouTube Music mit deinem Konto verbinden."
+    : `Music Assistant: ${s.status || "nicht verbunden"}`;
   $("#sys-wake").textContent = info.voice_online
     ? "Sprachdienst aktiv. Weckwort sagen oder auf das Mikrofon tippen. Testbefehle:"
     : "Sprachdienst nicht verbunden. Testbefehle funktionieren trotzdem:";
@@ -489,6 +653,10 @@ function init() {
     if (r.ok) show("now"); else toast("Konnte nicht abgespielt werden");
   }));
 
+  $("#info-ok").onclick = () => $("#info").classList.add("hidden");
+  initStreaming();
+  initKeyboard();
+  initBluetooth();
   initSlider();
   initTimer();
   initSystem();

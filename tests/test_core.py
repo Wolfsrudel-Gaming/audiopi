@@ -136,3 +136,33 @@ def test_alt_text_prefers_station(client):
                                 json={"text": "träume zehn minuten", "alt": "timer zehn minuten"})).json()
         assert r["intent"] == "timer_set"
     run(loop, go())
+
+
+def test_streaming_and_bluetooth_demo(client):
+    c, loop = client
+
+    async def go():
+        st = await (await c.get("/api/state")).json()
+        assert st["streaming"]["available"] and st["bluetooth"]["devices"][0]["name"] == "Pixel 8"
+        items = await (await c.get("/api/streaming/library/playlists")).json()
+        assert {i["service"] for i in items} == {"spotify", "tidal", "ytmusic"}
+        only = await (await c.get("/api/streaming/search?q=x&service=tidal")).json()
+        assert {i["service"] for i in only} == {"tidal"}
+        assert (await (await c.post("/api/streaming/play", json={"uri": "demo://1"})).json())["ok"]
+        r = await c.post("/api/system/restart-streaming", json={})
+        assert (await r.json())["ok"]
+        r = await c.post("/api/system/gibt-es-nicht", json={})
+        assert r.status == 404
+    run(loop, go())
+
+
+def test_service_command_without_music_assistant(client):
+    c, loop = client
+
+    async def go():
+        r = await (await c.post("/api/voice/command", json={"text": "spiel queen auf tidal"})).json()
+        assert r["intent"] == "play_query" and r["slots"]["service"] == "tidal"
+        assert "Tidal ist über Music Assistant noch nicht eingerichtet" in r["reply"]
+        r = await (await c.post("/api/voice/command", json={"text": "bluetooth koppeln"})).json()
+        assert r["reply"] == "Bluetooth ist nicht verfügbar."
+    run(loop, go())

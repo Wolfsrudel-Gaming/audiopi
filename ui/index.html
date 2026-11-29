@@ -12,6 +12,7 @@
   <nav class="rail">
     <button class="nav active" data-view="now"><i data-icon="note"></i><span>Jetzt</span></button>
     <button class="nav" data-view="radio"><i data-icon="radio"></i><span>Radio</span></button>
+    <button class="nav" data-view="streaming"><i data-icon="cloud"></i><span>Streaming</span></button>
     <button class="nav" data-view="library"><i data-icon="library"></i><span>Musik</span></button>
     <button class="nav" data-view="timer"><i data-icon="timer"></i><span>Timer</span></button>
     <button class="nav" data-view="system"><i data-icon="tune"></i><span>System</span></button>
@@ -75,6 +76,28 @@
       <div id="stations" class="tiles"></div>
     </section>
 
+    <!-- Streaming (Spotify, Tidal, YouTube Music über Music Assistant) -->
+    <section id="view-streaming" class="view">
+      <div class="st-bar">
+        <button class="searchbox" id="st-search"><i data-icon="search"></i><span id="st-query">Suchen in Spotify, Tidal, YouTube Music …</span></button>
+        <button class="btn ghost hidden" id="st-clear"><i data-icon="close"></i></button>
+      </div>
+      <div class="st-bar">
+        <div class="seg" id="st-tabs">
+          <button data-tab="playlists" class="active">Playlists</button>
+          <button data-tab="albums">Alben</button>
+          <button data-tab="artists">Künstler</button>
+        </div>
+        <div class="seg" id="st-services">
+          <button data-service="" class="active">Alle</button>
+          <button data-service="spotify">Spotify</button>
+          <button data-service="tidal">Tidal</button>
+          <button data-service="ytmusic">YouTube</button>
+        </div>
+      </div>
+      <div id="st-grid" class="cards"></div>
+    </section>
+
     <!-- Bibliothek -->
     <section id="view-library" class="view">
       <div class="lib-bar">
@@ -134,10 +157,26 @@
           <div class="chips" id="sys-examples"></div>
         </div>
         <div class="card">
+          <h3>Bluetooth</h3>
+          <p class="muted small" id="bt-status">–</p>
+          <ul id="bt-devices" class="services"></ul>
+          <div class="actions one">
+            <button class="btn accent" id="bt-pair"><i data-icon="bluetooth"></i><span>Handy koppeln</span></button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Streaming-Konten</h3>
+          <p class="muted small" id="st-status">–</p>
+          <div class="actions one">
+            <button class="btn" id="st-login"><i data-icon="cloud"></i>Konten verbinden …</button>
+          </div>
+        </div>
+        <div class="card">
           <h3>Aktionen</h3>
           <div class="actions">
             <button class="btn" data-action="restart-audio"><i data-icon="restart"></i>Audio neu starten</button>
             <button class="btn" data-action="restart-voice"><i data-icon="restart"></i>Sprache neu starten</button>
+            <button class="btn" data-action="restart-streaming"><i data-icon="restart"></i>Streaming neu starten</button>
             <button class="btn" data-action="reboot"><i data-icon="restart"></i>Neustart</button>
             <button class="btn danger" data-action="poweroff"><i data-icon="power"></i>Ausschalten</button>
           </div>
@@ -169,6 +208,23 @@
     <i data-icon="timer" class="alarm-icon"></i>
     <h2>Timer abgelaufen</h2>
     <button class="btn accent huge" id="alarm-stop">Stopp</button>
+  </div>
+
+  <!-- Bildschirmtastatur -->
+  <div id="kbd" class="overlay kbd hidden">
+    <div class="kbd-top">
+      <div class="kbd-input"><i data-icon="search"></i><span id="kbd-text"></span><b class="caret"></b></div>
+      <button class="btn ghost" id="kbd-close">Abbrechen</button>
+    </div>
+    <div class="kbd-keys" id="kbd-keys"></div>
+  </div>
+
+  <!-- Info-Dialog -->
+  <div id="info" class="overlay hidden">
+    <div class="dialog wide">
+      <div id="info-body"></div>
+      <div class="dialog-actions"><button class="btn accent" id="info-ok">OK</button></div>
+    </div>
   </div>
 
   <!-- Bestätigung -->

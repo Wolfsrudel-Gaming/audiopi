@@ -21,17 +21,27 @@ from .assistant import Assistant, Timers
 from .audio import Mixer, Speaker, run
 from .player import Player
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
+from .sources.bluetooth import BluetoothSource
+from .sources.music_assistant import MusicAssistantSource
 
 log = logging.getLogger("soundpi")
 
 UI_DIR = Path(os.environ.get("SOUNDPI_UI", Path(__file__).resolve().parent.parent / "ui"))
-SERVICES = ["soundpi-core", "soundpi-voice", "mpd", "raspotify", "shairport-sync"]
-SYSTEM_ACTIONS = {
-    "restart-audio": ["restart", "mpd", "raspotify", "shairport-sync"],
-    "restart-voice": ["restart", "soundpi-voice"],
-    "reboot": ["reboot"],
-    "poweroff": ["poweroff"],
+SERVICES = ["soundpi-core", "soundpi-voice", "mpd", "raspotify", "shairport-sync",
+            "soundpi-music-assistant", "soundpi-squeezelite", "soundpi-tidal-connect",
+            "bluealsa", "bluealsa-aplay"]
+SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
+    "restart-audio": ["mpd", "raspotify", "shairport-sync", "soundpi-squeezelite", "bluealsa-aplay"],
+    "restart-streaming": ["soundpi-music-assistant", "soundpi-tidal-connect"],
+    "restart-voice": ["soundpi-voice"],
+    "reboot": None,
+    "poweroff": None,
 }
+
+
+DEMO_BT = {"available": True, "status": "bereit", "name": "Soundpi", "pairing": False,
+           "pairing_left": 0,
+           "devices": [{"path": "/demo/dev", "name": "Pixel 8", "connected": True, "paired": True}]}
 
 
 class Soundpi:
@@ -45,6 +55,12 @@ class Soundpi:
             self.sources = [DemoSource()]
         else:
             self.sources = [MpdSource(cfg), AirplaySource(cfg), SpotifySource(cfg)]
+            if cfg["music_assistant"].get("enabled"):
+                self.sources.append(MusicAssistantSource(cfg))
+            if cfg["bluetooth"].get("enabled"):
+                bt = BluetoothSource(cfg)
+                bt.on_info_change = self.changed
+                self.sources.append(bt)
         self.player = Player(self.sources, cfg["radio"], self.changed)
         self.timers = Timers(self)
         self.assistant = Assistant(self)
@@ -120,10 +136,28 @@ class Soundpi:
             "timers": self.timers.snapshot(),
             "alarm": self.speaker.alarm_active,
             "station": self.last_station["name"] if self.last_station else None,
+            "streaming": self.streaming_info(),
+            "bluetooth": self.bluetooth.info() if self.bluetooth else (DEMO_BT if self.demo else None),
             "server_time": time.time(),
             "demo": self.demo,
             "ui": self.cfg["ui"],
         }
+
+    @property
+    def streaming(self) -> MusicAssistantSource | None:
+        src = self.player.sources.get("ma")
+        return src if isinstance(src, MusicAssistantSource) else None
+
+    @property
+    def bluetooth(self) -> BluetoothSource | None:
+        src = self.player.sources.get("bluetooth")
+        return src if isinstance(src, BluetoothSource) else None
+
+    def streaming_info(self) -> dict | None:
+        ma = self.streaming
+        if not ma:
+            return {"available": True, "demo": True} if self.demo else None
+        return {"available": ma.connected, "status": ma.status_text, "services": ma.services}
 
     def changed(self) -> None:
         """Änderung melden – mehrere Änderungen werden kurz gesammelt."""
@@ -476,6 +510,112 @@ async def weather(request):
     })
 
 
+# -- Streaming (Music Assistant) ------------------------------------------------
+
+DEMO_ITEMS = [
+    {"uri": "demo://1", "name": "Discover Weekly", "type": "playlist", "subtitle": "Spotify",
+     "image": None, "service": "spotify", "service_label": "Spotify"},
+    {"uri": "demo://2", "name": "Mein Mix", "type": "playlist", "subtitle": "Tidal",
+     "image": None, "service": "tidal", "service_label": "Tidal"},
+    {"uri": "demo://3", "name": "Supermix", "type": "playlist", "subtitle": "YouTube Music",
+     "image": None, "service": "ytmusic", "service_label": "YouTube Music"},
+    {"uri": "demo://4", "name": "Queen", "type": "artist", "subtitle": "",
+     "image": None, "service": "tidal", "service_label": "Tidal"},
+]
+
+
+def _streaming(request):
+    ma = sp(request).streaming
+    if not ma or not ma.connected:
+        raise web.HTTPServiceUnavailable(text="Music Assistant nicht verbunden")
+    return ma
+
+
+@routes.get("/api/streaming/search")
+async def streaming_search(request):
+    q = request.query.get("q", "").strip()
+    service = request.query.get("service") or None
+    if sp(request).demo:
+        return web.json_response([i for i in DEMO_ITEMS if not service or i["service"] == service])
+    if not q:
+        return web.json_response([])
+    return web.json_response(await _streaming(request).search(q, service))
+
+
+@routes.get("/api/streaming/library/{kind}")
+async def streaming_library(request):
+    kind = request.match_info["kind"]
+    if kind not in ("playlists", "albums", "artists"):
+        raise web.HTTPNotFound()
+    if sp(request).demo:
+        return web.json_response([i for i in DEMO_ITEMS if i["type"] + "s" == kind])
+    return web.json_response(await _streaming(request).library(kind))
+
+
+@routes.post("/api/streaming/play")
+async def streaming_play(request):
+    data = await body(request)
+    if sp(request).demo:
+        await sp(request).player.sources["demo"].next()
+        return web.json_response({"ok": True})
+    uri = data.get("uri", "")
+    shuffle = True if data.get("type") in ("artist", "playlist") else None
+    await _streaming(request).play_uri(uri, shuffle=shuffle)
+    return web.json_response({"ok": True})
+
+
+@routes.get("/api/streaming/login")
+async def streaming_login(request):
+    """Zugangsdaten für die Music-Assistant-Weboberfläche (zum Verbinden der Konten)."""
+    app = sp(request)
+    path = Path(app.cfg["music_assistant"]["credentials_file"])
+    try:
+        text = path.read_text()
+    except OSError:
+        text = ""
+    info = await app.system_info()
+    port = app.cfg["music_assistant"]["url"].rsplit(":", 1)[-1].strip("/")
+    url = f"http://{info['ip']}:{port}" if info.get("ip") else None
+    user = next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("Benutzer")), None)
+    pw = next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("Passwort")), None)
+    if request.remote not in ("127.0.0.1", "::1"):
+        pw = None  # Passwort nur am Display selbst anzeigen, nicht im WLAN
+    return web.json_response({"url": url, "user": user, "password": pw})
+
+
+# -- Bluetooth ------------------------------------------------------------------
+
+def _bt(request) -> BluetoothSource:
+    bt = sp(request).bluetooth
+    if not bt or not bt.connected:
+        raise web.HTTPServiceUnavailable(text="Bluetooth nicht verfügbar")
+    return bt
+
+
+@routes.post("/api/bluetooth/pairing")
+async def bt_pairing(request):
+    data = await body(request)
+    bt = _bt(request)
+    await bt.set_pairing(bool(data.get("on", True)))
+    return web.json_response(bt.info())
+
+
+@routes.post("/api/bluetooth/disconnect")
+async def bt_disconnect(request):
+    data = await body(request)
+    await _bt(request).disconnect(data.get("path"))
+    return web.json_response({"ok": True})
+
+
+@routes.post("/api/bluetooth/forget")
+async def bt_forget(request):
+    data = await body(request)
+    if not data.get("path"):
+        raise web.HTTPBadRequest(text="path fehlt")
+    await _bt(request).forget(data["path"])
+    return web.json_response({"ok": True})
+
+
 @routes.get("/api/system")
 async def system(request):
     return web.json_response(await sp(request).system_info())
@@ -484,13 +624,24 @@ async def system(request):
 @routes.post("/api/system/{action}")
 async def system_action(request):
     app = sp(request)
-    args = SYSTEM_ACTIONS.get(request.match_info["action"])
-    if not args:
+    action = request.match_info["action"]
+    if action not in SYSTEM_ACTIONS:
         raise web.HTTPNotFound()
     if app.demo:
         return web.json_response({"ok": True, "demo": True})
-    code, out = await run("sudo", "-n", "/usr/bin/systemctl", *args, timeout=30)
-    return web.json_response({"ok": code == 0, "output": out.strip()})
+    services = SYSTEM_ACTIONS[action]
+    if services is None:
+        code, out = await run("sudo", "-n", "/usr/bin/systemctl", action, timeout=30)
+        return web.json_response({"ok": code == 0, "output": out.strip()})
+    installed = await app.system_info()
+    failed = []
+    for svc in services:
+        if installed["services"].get(svc) == "unbekannt":
+            continue  # nicht installiert
+        code, out = await run("sudo", "-n", "/usr/bin/systemctl", "restart", svc, timeout=60)
+        if code != 0:
+            failed.append(f"{svc}: {out.strip()[:80]}")
+    return web.json_response({"ok": not failed, "output": "; ".join(failed)})
 
 
 def make_app(cfg: dict, demo: bool = False) -> web.Application:

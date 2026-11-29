@@ -97,6 +97,7 @@ function connect() {
 }
 
 function applyState(st) {
+  if (st.kids && st.kids.enabled) { location.href = "/kids"; return; }
   const prev = S;
   S = st;
   clockOffset = st.server_time - Date.now() / 1000;
@@ -108,6 +109,7 @@ function applyState(st) {
   renderTimers();
   renderStations();
   renderBluetooth();
+  renderKids();
   $("#mic").classList.toggle("muted", st.mic_muted);
   setIcon($("#mic"), st.mic_muted ? "micoff" : "mic");
   $("#mic-off-chip").classList.toggle("hidden", !st.mic_muted);
@@ -457,6 +459,133 @@ function initBluetooth() {
   }));
 }
 
+/* --- Kindermodus (Elternseite) --------------------------------------------------- */
+const KIND_LABEL = { radio: "Radio", library: "Eigene Musik", streaming: "Streaming" };
+function kidsTileFor(kind, ref) {
+  return S && S.kids ? S.kids.tiles.find((t) => t.kind === kind && JSON.stringify(t.ref) === JSON.stringify(ref)) : null;
+}
+
+/** Gedrückthalten (0,6 s) auf Elementen eines Containers; der folgende Klick wird geschluckt. */
+function longPress(container, selector, handler) {
+  let timer = null, fired = false, start = null;
+  container.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(selector); if (!el) return;
+    fired = false; start = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => { fired = true; handler(el); }, 600);
+  });
+  const cancel = () => clearTimeout(timer);
+  container.addEventListener("pointerup", cancel);
+  container.addEventListener("pointercancel", cancel);
+  container.addEventListener("pointermove", (e) => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 15) cancel();
+  });
+  container.addEventListener("click", (e) => {
+    if (fired) { e.stopPropagation(); e.preventDefault(); fired = false; }
+  }, true);
+}
+
+function kidsSheet(item) {
+  const existing = kidsTileFor(item.kind, item.ref);
+  $("#sheet-title").textContent = item.name;
+  const full = S.kids.tiles.length >= S.kids.max_tiles;
+  $("#sheet-actions").innerHTML = existing
+    ? `<button class="btn danger" data-a="drop">Aus dem Kindermodus entfernen</button>`
+    : `<button class="btn accent" data-a="add" ${full ? "disabled" : ""}>🧸 Für Kinder: als Kachel hinzufügen</button>
+       ${full ? `<p class="muted small">Schon ${S.kids.max_tiles} Kacheln – bitte erst eine entfernen. Wenige Kacheln sind für Kleinkinder einfacher.</p>` : ""}`;
+  $("#sheet-actions").insertAdjacentHTML("beforeend", `<button class="btn ghost" data-a="close">Abbrechen</button>`);
+  $("#sheet").classList.remove("hidden");
+  $("#sheet-actions").onclick = safe(async (e) => {
+    const a = e.target.closest("[data-a]"); if (!a) return;
+    $("#sheet").classList.add("hidden");
+    if (a.dataset.a === "add") {
+      await api("/api/kids/tiles", item);
+      toast("Kachel für den Kindermodus gespeichert");
+    } else if (a.dataset.a === "drop") {
+      await api(`/api/kids/tiles/${existing.id}`, undefined, "DELETE");
+      toast("Kachel entfernt");
+    }
+  });
+}
+
+function renderKids() {
+  const k = S.kids;
+  if (!k) return;
+  $("#kids-info").textContent = k.tiles.length
+    ? `${k.tiles.length} von ${k.max_tiles} Kacheln. Neue Kachel: unter Radio, Musik oder Streaming etwas gedrückt halten.`
+    : "Noch keine Kacheln. Unter Radio, Musik oder Streaming etwas gedrückt halten → „Für Kinder“.";
+  $("#ks-max_volume").textContent = `${k.max_volume} %`;
+  $("#ks-sleep_minutes").textContent = k.sleep_minutes ? `${k.sleep_minutes} min` : "aus";
+  $("#ks-calm_after").textContent = `${k.calm_after} s`;
+  $("#ks-voice").classList.toggle("on", k.voice);
+  if (!$("#kedit").classList.contains("hidden")) renderKidsEditor();
+}
+
+let symbolFor = null;
+function renderKidsEditor() {
+  const k = S.kids;
+  $("#kedit-list").innerHTML = k.tiles.length ? k.tiles.map((t, i) => `
+    <div class="krow2" data-id="${t.id}">
+      <span class="kpic" style="background:${t.color}">${t.image ? `<img src="${esc(t.image)}" alt="">` : esc(t.symbol || "🎵")}</span>
+      <b>${esc(t.name)}<small>${KIND_LABEL[t.kind]}</small></b>
+      <button data-k="sym" aria-label="Bild ändern">${esc(t.symbol || "🖼")}</button>
+      <button data-k="up" ${i === 0 ? "disabled" : ""} aria-label="Nach vorn">↑</button>
+      <button data-k="down" ${i === k.tiles.length - 1 ? "disabled" : ""} aria-label="Nach hinten">↓</button>
+      <button data-k="del" aria-label="Entfernen">✕</button>
+    </div>`).join("") : `<p class="muted">Noch keine Kacheln.</p>`;
+  const sym = $("#kedit-symbols");
+  sym.classList.toggle("hidden", !symbolFor);
+  if (symbolFor) sym.innerHTML = k.symbols.map((x) => `<button data-sym="${x}">${x}</button>`).join("");
+}
+
+function initKids() {
+  const start = async () => {
+    if (!S.kids.tiles.length && !(await confirmDialog("Noch keine Kacheln eingerichtet. Trotzdem einschalten?"))) return;
+    if (!(await confirmDialog("Kindermodus einschalten? Zurück: Schloss oben rechts 3 Sekunden halten."))) return;
+    await api("/api/kids/mode", { enabled: true });
+    location.href = "/kids";
+  };
+  $("#kids-on").onclick = start;
+  $("#kids-start").onclick = start;
+  $$("[data-ks]").forEach((b) => {
+    b.onclick = safe(() => {
+      const key = b.dataset.ks;
+      return api("/api/kids/settings", { [key]: (S.kids[key] || 0) + Number(b.dataset.d) });
+    });
+  });
+  $("#ks-voice").onclick = safe(() => api("/api/kids/settings", { voice: !S.kids.voice }));
+  $("#kids-edit").onclick = () => { symbolFor = null; renderKidsEditor(); $("#kedit").classList.remove("hidden"); };
+  $("#kedit-ok").onclick = () => $("#kedit").classList.add("hidden");
+  $("#kedit-list").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-k]"); if (!b) return;
+    const id = b.closest(".krow2").dataset.id;
+    if (b.dataset.k === "del") await api(`/api/kids/tiles/${id}`, undefined, "DELETE");
+    if (b.dataset.k === "up") await api(`/api/kids/tiles/${id}`, { move: -1 });
+    if (b.dataset.k === "down") await api(`/api/kids/tiles/${id}`, { move: 1 });
+    if (b.dataset.k === "sym") { symbolFor = symbolFor === id ? null : id; renderKidsEditor(); }
+  }));
+  $("#kedit-symbols").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-sym]"); if (!b || !symbolFor) return;
+    await api(`/api/kids/tiles/${symbolFor}`, { symbol: b.dataset.sym, use_image: false });
+    symbolFor = null;
+  }));
+  $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").classList.add("hidden"); });
+
+  // Gedrückthalten auf Radio, Musik, Streaming -> Kachel für Kinder
+  longPress($("#stations"), ".tile", (el) => {
+    const st = stations.find((x) => x.index === Number(el.dataset.index));
+    if (st) kidsSheet({ kind: "radio", name: st.name, ref: { station: st.name } });
+  });
+  longPress($("#lib-list"), ".item", (el) => {
+    const { kind, name } = el.dataset;
+    kidsSheet({ kind: "library", name, ref: { [kind]: name } });
+  });
+  longPress($("#st-grid"), ".mcard", (el) => {
+    const img = el.querySelector("img");
+    kidsSheet({ kind: "streaming", name: el.querySelector("b").textContent,
+                ref: { uri: el.dataset.uri, type: el.dataset.type }, image: img ? img.src : null });
+  });
+}
+
 /* --- Timer ----------------------------------------------------------------------- */
 let stepMinutes = 5;
 function renderTimers() {
@@ -655,6 +784,7 @@ function init() {
 
   $("#info-ok").onclick = () => $("#info").classList.add("hidden");
   initStreaming();
+  initKids();
   initKeyboard();
   initBluetooth();
   initSlider();

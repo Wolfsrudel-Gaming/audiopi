@@ -388,3 +388,27 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 #bt-devices { margin-top: 8px; }
 #bt-devices button { margin-left: auto; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--panel-2); font-size: 13px; font-weight: 700; }
 .btn.pairing { animation: pulse 1.2s infinite; }
+
+/* --- Kindermodus (Elternseite) ------------------------------------------------- */
+.kidsbtn { cursor: pointer; }
+.kidsbtn:active { background: var(--accent); color: var(--accent-ink); }
+.krow { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; font-size: 16px; font-weight: 600; }
+.step { display: flex; align-items: center; gap: 10px; }
+.step button { width: 44px; height: 40px; border-radius: 12px; background: var(--panel-2); font-size: 22px; font-weight: 700; }
+.step b { min-width: 78px; text-align: center; font-variant-numeric: tabular-nums; }
+.sheet-actions { display: flex; flex-direction: column; gap: 10px; }
+.sheet-actions .btn { height: 60px; font-size: 18px; }
+.kedit-list { display: flex; flex-direction: column; gap: 8px; max-height: 330px; overflow-y: auto; margin-bottom: 12px; }
+.krow2 { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 16px; background: var(--panel); }
+.krow2 .kpic { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; font-size: 32px; overflow: hidden; flex: none; }
+.krow2 .kpic img { width: 100%; height: 100%; object-fit: cover; }
+.krow2 b { flex: 1; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.krow2 small { display: block; color: var(--muted); font-size: 12px; font-weight: 600; }
+.krow2 button { width: 46px; height: 46px; border-radius: 12px; background: var(--panel-2); font-size: 20px; font-weight: 700; }
+.kedit-symbols { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-bottom: 12px; }
+.kedit-symbols button { height: 48px; border-radius: 12px; background: var(--panel); font-size: 28px; }
+.krow2 .kpic, .krow2 button[data-k="sym"], .kedit-symbols button, .kidsbtn {
+  font-family: "Noto Color Emoji", "Inter", system-ui, "Noto Sans", sans-serif;
+}
+.btn:disabled { opacity: .35; pointer-events: none; }
+.sheet-actions p { font-size: 15px; font-weight: 500; margin: 0 0 4px; line-height: 1.45; }

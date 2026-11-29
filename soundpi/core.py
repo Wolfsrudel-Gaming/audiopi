@@ -19,6 +19,9 @@ from aiohttp import ClientSession, WSMsgType, web
 from . import __version__, config
 from .assistant import Assistant, Timers
 from .audio import Mixer, Speaker, run
+from .appkeys import SOUNDPI, UI_DIR
+from .kids import Kids
+from .kids import routes as kids_routes
 from .player import Player
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
@@ -26,7 +29,6 @@ from .sources.music_assistant import MusicAssistantSource
 
 log = logging.getLogger("soundpi")
 
-UI_DIR = Path(os.environ.get("SOUNDPI_UI", Path(__file__).resolve().parent.parent / "ui"))
 SERVICES = ["soundpi-core", "soundpi-voice", "mpd", "raspotify", "shairport-sync",
             "soundpi-music-assistant", "soundpi-squeezelite", "soundpi-tidal-connect",
             "bluealsa", "bluealsa-aplay"]
@@ -64,6 +66,7 @@ class Soundpi:
         self.player = Player(self.sources, cfg["radio"], self.changed)
         self.timers = Timers(self)
         self.assistant = Assistant(self)
+        self.kids = Kids(self)
         self.last_station: dict | None = None
         self.mic_muted = False
         self.voice = {"state": "idle", "partial": "", "text": "", "reply": "", "at": 0.0,
@@ -79,13 +82,14 @@ class Soundpi:
     async def startup(self, app: web.Application) -> None:
         self.http = ClientSession()
         self._load_state()
+        self.kids.load()
         self.speaker.prepare_sounds()
         if not self.demo:
             # Einmal kurz über 'music' spielen, damit ALSA den Softvol-Regler anlegt
             await self.speaker.play_sound("silence.wav", self.cfg["audio"]["music_device"])
             await self.mixer.init()
             if self._saved.get("volume") is not None:
-                await self.mixer.set_volume(self._saved["volume"])
+                await self.set_volume(self._saved["volume"])
         else:
             self.voice["online"] = True
         await self.player.start()
@@ -132,6 +136,9 @@ class Soundpi:
             "volume": self.mixer.volume,
             "muted": self.mixer.muted,
             "mic_muted": self.mic_muted,
+            # Sprachdienst soll zuhören? (Mikro an und – im Kindermodus – Sprache erlaubt)
+            "listen": not self.mic_muted and self.kids.listening_allowed(),
+            "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),
             "alarm": self.speaker.alarm_active,
@@ -179,6 +186,8 @@ class Soundpi:
     # -- Aktionen ------------------------------------------------------------------
 
     async def set_volume(self, value: int) -> None:
+        if self.kids.enabled:
+            value = min(int(value), self.kids.max_volume)
         await self.mixer.set_volume(value)
         self._save_state()
         self.changed()
@@ -252,7 +261,6 @@ class Soundpi:
 # ---------------------------------------------------------------------------------
 
 routes = web.RouteTableDef()
-SOUNDPI = web.AppKey("soundpi", Soundpi)
 
 
 def sp(request: web.Request) -> Soundpi:
@@ -270,6 +278,8 @@ async def body(request: web.Request) -> dict:
 
 @routes.get("/")
 async def index(request):
+    if sp(request).kids.enabled:
+        raise web.HTTPFound("/kids")
     return web.FileResponse(UI_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
@@ -649,6 +659,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     soundpi = Soundpi(cfg, demo=demo)
     app[SOUNDPI] = soundpi
     app.add_routes(routes)
+    app.add_routes(kids_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

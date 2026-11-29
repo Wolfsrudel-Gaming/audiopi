@@ -139,6 +139,7 @@ if [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; then
   command -v docker >/dev/null || PKGS+=(docker.io)
 fi
 if [ "$KIOSK" = 1 ]; then
+  PKGS+=(fonts-noto-color-emoji)   # Bildsymbole im Kindermodus
   if apt-cache policy chromium 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(chromium)
   else PKGS+=(chromium-browser); fi
 fi

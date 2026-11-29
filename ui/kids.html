@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Soundpi Kinder</title>
+  <link rel="stylesheet" href="/ui/kids.css">
+</head>
+<body>
+  <main class="kids">
+    <section id="tiles" class="tiles" aria-label="Musik auswählen"></section>
+
+    <aside class="panel">
+      <button id="play" class="round play" aria-label="Abspielen oder Pause"></button>
+      <button id="next" class="round next" aria-label="Nächstes Lied"></button>
+      <div class="vol">
+        <button id="quieter" class="round small" aria-label="Leiser"></button>
+        <button id="louder" class="round small" aria-label="Lauter"></button>
+      </div>
+      <div id="level" class="level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    </aside>
+
+    <button id="lock" class="lock" aria-label="Für Eltern: gedrückt halten"><svg viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 007 6v2H6a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V10a2 2 0 00-2-2zm-6 9a2 2 0 110-4 2 2 0 010 4zm3.1-9H8.9V6a3.1 3.1 0 016.2 0v2z"/></svg><span class="hold"></span></button>
+  </main>
+
+  <!-- Ruhebild: nach kurzer Zeit ohne Berührung, damit der Bildschirm nicht fesselt -->
+  <div id="calm" class="calm hidden"><div id="calm-pic" class="calm-pic"></div></div>
+
+  <!-- Elternsperre -->
+  <div id="gate" class="gate hidden">
+    <div class="gate-box">
+      <p>Für Eltern</p>
+      <h2 id="gate-q"></h2>
+      <div id="gate-a" class="gate-a"></div>
+      <button id="gate-cancel" class="gate-cancel">Abbrechen</button>
+    </div>
+  </div>
+
+  <!-- Timer-Alarm -->
+  <div id="alarm" class="gate hidden">
+    <div class="alarm">⏰</div>
+    <button id="alarm-stop" class="round play" aria-label="Stopp"></button>
+  </div>
+
+  <div id="empty" class="empty hidden">
+    <p>Noch keine Kacheln.</p>
+    <p class="small">Eltern: Schloss oben rechts 3 Sekunden gedrückt halten, dann in der normalen
+      Ansicht unter Radio, Musik oder Streaming eine Kachel gedrückt halten → „Für Kinder“.</p>
+  </div>
+
+  <script src="/ui/kids.js"></script>
+</body>
+</html>

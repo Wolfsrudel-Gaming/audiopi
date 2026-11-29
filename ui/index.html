@@ -27,6 +27,7 @@
         <span id="timer-chip" class="chip hidden"><i data-icon="timer"></i><b></b></span>
         <span id="mic-off-chip" class="chip warn hidden"><i data-icon="micoff"></i>Mikro aus</span>
         <span id="offline-chip" class="chip warn hidden">Verbindung …</span>
+        <button id="kids-on" class="chip kidsbtn" aria-label="Kindermodus einschalten">🧸 Kindermodus</button>
         <time id="clock">--:--</time>
       </div>
     </header>
@@ -157,6 +158,18 @@
           <div class="chips" id="sys-examples"></div>
         </div>
         <div class="card">
+          <h3>Kindermodus</h3>
+          <p class="muted small" id="kids-info"></p>
+          <div class="krow"><span>Höchstlautstärke</span><div class="step"><button data-ks="max_volume" data-d="-10">−</button><b id="ks-max_volume"></b><button data-ks="max_volume" data-d="10">+</button></div></div>
+          <div class="krow"><span>Schlaf-Timer</span><div class="step"><button data-ks="sleep_minutes" data-d="-15">−</button><b id="ks-sleep_minutes"></b><button data-ks="sleep_minutes" data-d="15">+</button></div></div>
+          <div class="krow"><span>Ruhebild nach</span><div class="step"><button data-ks="calm_after" data-d="-5">−</button><b id="ks-calm_after"></b><button data-ks="calm_after" data-d="5">+</button></div></div>
+          <div class="krow"><span>Sprachsteuerung</span><button class="toggle" id="ks-voice" role="switch"><span></span></button></div>
+          <div class="actions">
+            <button class="btn" id="kids-edit">Kacheln bearbeiten</button>
+            <button class="btn accent" id="kids-start">🧸 Einschalten</button>
+          </div>
+        </div>
+        <div class="card">
           <h3>Bluetooth</h3>
           <p class="muted small" id="bt-status">–</p>
           <ul id="bt-devices" class="services"></ul>
@@ -217,6 +230,24 @@
       <button class="btn ghost" id="kbd-close">Abbrechen</button>
     </div>
     <div class="kbd-keys" id="kbd-keys"></div>
+  </div>
+
+  <!-- Aktionsmenü (Gedrückthalten) -->
+  <div id="sheet" class="overlay hidden">
+    <div class="dialog">
+      <p id="sheet-title"></p>
+      <div class="sheet-actions" id="sheet-actions"></div>
+    </div>
+  </div>
+
+  <!-- Kinderkacheln bearbeiten -->
+  <div id="kedit" class="overlay hidden">
+    <div class="dialog wide kedit">
+      <p>Kacheln im Kindermodus</p>
+      <div id="kedit-list" class="kedit-list"></div>
+      <div id="kedit-symbols" class="kedit-symbols hidden"></div>
+      <div class="dialog-actions"><button class="btn accent" id="kedit-ok">Fertig</button></div>
+    </div>
   </div>
 
   <!-- Info-Dialog -->

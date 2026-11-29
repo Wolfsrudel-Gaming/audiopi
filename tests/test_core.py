@@ -166,3 +166,34 @@ def test_service_command_without_music_assistant(client):
         r = await (await c.post("/api/voice/command", json={"text": "bluetooth koppeln"})).json()
         assert r["reply"] == "Bluetooth ist nicht verfügbar."
     run(loop, go())
+
+
+def test_module_start_serves_kids(tmp_path):
+    """Regression: `python -m soundpi.core` lädt das Modul als __main__ – Kinder-API muss trotzdem gehen."""
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    cfgfile = tmp_path / "c.toml"
+    cfgfile.write_text(f'[general]\nhttp_port = {port}\n')
+    env = {**os.environ, "SOUNDPI_DEMO": "1", "SOUNDPI_CONFIG": str(cfgfile), "SOUNDPI_DATA": str(tmp_path)}
+    proc = subprocess.Popen([sys.executable, "-m", "soundpi.core"], cwd=ROOT, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(50):
+            try:
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kids", timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise AssertionError("Server nicht erreichbar")
+        assert b'"tiles"' in body
+    finally:
+        proc.terminate()
+        proc.wait()

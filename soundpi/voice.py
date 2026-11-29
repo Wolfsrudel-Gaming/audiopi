@@ -151,7 +151,9 @@ class Voice:
                             continue
                         data = json.loads(msg.data)
                         if data.get("type") == "state" and self.mic:
-                            self.mic.muted = bool(data.get("mic_muted"))
+                            # "listen" berücksichtigt Mikro-Stummschaltung und Kindermodus
+                            listen = data.get("listen", not data.get("mic_muted"))
+                            self.mic.muted = not listen
                         elif data.get("type") == "ptt":
                             self.ptt.set()
             except (aiohttp.ClientError, OSError) as exc:

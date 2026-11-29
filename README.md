@@ -11,6 +11,8 @@ bedienbar per Touch und per **Sprache, komplett offline** (kein Google, keine Am
 | ![](docs/screenshots/streaming.png) | ![](docs/screenshots/keyboard.png) | ![](docs/screenshots/idle.png) |
 | **Radio** | **Sprachbefehl** | **Bluetooth** |
 | ![](docs/screenshots/radio.png) | ![](docs/screenshots/voice.png) | ![](docs/screenshots/bluetooth.png) |
+| **Kindermodus** | **Kindermodus: Ruhebild** | **Kachel für Kinder anlegen** |
+| ![](docs/screenshots/kids.png) | ![](docs/screenshots/kids-calm.png) | ![](docs/screenshots/kids-add.png) |
 
 ## Installation
 
@@ -62,6 +64,30 @@ Diese Anmeldung läuft gelegentlich ab und muss dann erneuert werden.
   aktualisiert sich automatisch.
 - **Lautstärke:** Leiste unten ist immer sichtbar.
 - **Timer:** Voreinstellungen antippen oder per Sprache.
+
+### Kindermodus
+
+Eine zweite, ganz einfache Oberfläche für kleine Kinder (gedacht ab ca. 2–3 Jahren):
+
+- **Bis zu 6 große Bildkacheln**, die du festlegst: Radiosender, Alben/Künstler aus der eigenen
+  Musik oder Playlists/Alben aus Spotify, Tidal, YouTube Music. Antippen → Musik läuft.
+  Dazu große Knöpfe für Pause, Weiter, Leiser/Lauter. Kein Text, kein Blättern, keine Suche.
+- **Bedienen statt fesseln:** Nach 15 Sekunden ohne Berührung wird der Bildschirm zu einem ruhigen,
+  dunklen Bild (nur ein schwaches Symbol der laufenden Kachel). Keine Animationen, kein Video,
+  kein Fortschrittsbalken.
+- **Kleinkind-fest:** Mehrfaches Tippen startet nichts neu, mehrere Finger gleichzeitig werden
+  ignoriert, Lautstärke ist begrenzt (Standard 50 %, gilt auch für Handy-Streaming und Sprache).
+- **Schlaf-Timer** (optional): Musik blendet nach X Minuten sanft aus.
+- **Sprachsteuerung** ist im Kindermodus standardmäßig aus.
+
+So richtest du ihn ein:
+
+1. Unter **Radio, Musik oder Streaming** eine Kachel **gedrückt halten** → „Für Kinder: als Kachel
+   hinzufügen“. Unter **System → Kindermodus** Reihenfolge, Bildsymbol (Tiere, Fahrzeuge …),
+   Höchstlautstärke, Schlaf-Timer und Ruhebild einstellen.
+2. Oben auf **🧸 Kindermodus** tippen. Der Modus bleibt auch nach einem Neustart aktiv.
+3. **Zurück:** das kleine Schloss oben rechts **3 Sekunden gedrückt halten** und eine kurze
+   Rechenaufgabe lösen.
 
 ### Sprachbefehle
 

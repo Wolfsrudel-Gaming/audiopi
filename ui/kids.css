@@ -1,0 +1,106 @@
+/* Soundpi Kindermodus – große Flächen, ruhige Farben, keine Animationen, die festhalten. */
+:root {
+  --bg: #1d2240;
+  --panel: #2a3157;
+  --ink: #fdf6e3;
+  --soft: #a9b0d6;
+  --sel: #fff3c4;
+  font-family: "Nunito", "Quicksand", system-ui, "Noto Sans", "DejaVu Sans", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+  user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none;
+}
+button { font: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; }
+.hidden { display: none !important; }
+svg { fill: currentColor; display: block; }
+
+.kids { position: relative; height: 100vh; display: grid; grid-template-columns: 1fr 268px; gap: 24px; padding: 26px 26px 26px 30px; }
+
+/* --- Kacheln ------------------------------------------------------------- */
+.tiles {
+  display: grid; grid-template-columns: repeat(3, 210px); grid-auto-rows: 210px;
+  gap: 24px; align-content: center; justify-content: center;
+}
+.tiles.few { grid-template-columns: repeat(2, 240px); grid-auto-rows: 240px; }
+.tile {
+  position: relative; border-radius: 40px; overflow: hidden; display: grid; place-items: center;
+  border: 7px solid transparent; transition: transform .1s, border-color .2s;
+  box-shadow: 0 10px 0 rgba(0, 0, 0, .25);
+}
+.tile:active { transform: scale(.95) translateY(4px); box-shadow: 0 4px 0 rgba(0, 0, 0, .25); }
+.tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile .sym, .calm-pic { font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
+.tile .sym { font-size: 112px; line-height: 1; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .12)); }
+.tile.on { border-color: var(--sel); }
+/* ruhiges, unbewegtes Zeichen "läuft gerade" */
+.tile .playing {
+  position: absolute; right: 12px; top: 12px; width: 50px; height: 50px; border-radius: 50%;
+  background: var(--sel); color: #3b2f00; display: none; place-items: center;
+}
+.tile .playing svg { width: 30px; height: 30px; }
+.tile.on .playing { display: grid; }
+.tile.paused .playing { background: #e5e7eb; color: #374151; }
+
+/* --- Bedienfeld ------------------------------------------------------------ */
+.panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.round {
+  border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--ink);
+  box-shadow: 0 8px 0 rgba(0, 0, 0, .3); transition: transform .1s, opacity .2s;
+}
+.round:active { transform: translateY(5px); box-shadow: 0 3px 0 rgba(0, 0, 0, .3); }
+.round.play { width: 172px; height: 172px; background: var(--ink); color: var(--bg); }
+.round.play svg { width: 96px; height: 96px; }
+.round.next { width: 112px; height: 112px; }
+.round.next svg { width: 64px; height: 64px; }
+.round.small { width: 104px; height: 104px; }
+.round.small svg { width: 58px; height: 58px; }
+.round:disabled { opacity: .25; }
+.vol { display: flex; gap: 22px; }
+.level { display: flex; gap: 10px; }
+.level i { width: 20px; height: 20px; border-radius: 50%; background: var(--panel); }
+.level i.on { background: var(--sel); }
+
+/* --- Elternschloss: klein, unauffällig ---------------------------------------- */
+.lock {
+  position: absolute; top: 10px; right: 10px; width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--soft); opacity: .35;
+}
+.lock svg { width: 22px; height: 22px; }
+.lock .hold {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--sel) calc(var(--p, 0) * 1%), transparent 0);
+  opacity: .5; pointer-events: none;
+}
+.lock.holding { opacity: 1; }
+
+/* --- Ruhebild ---------------------------------------------------------------------- */
+.calm {
+  position: fixed; inset: 0; z-index: 30; background: #0b0d1a; display: grid; place-items: center;
+  animation: fadein 1.5s ease-out;
+}
+@keyframes fadein { from { opacity: 0; } }
+.calm-pic { width: 170px; height: 170px; border-radius: 34px; overflow: hidden; opacity: .22;
+  display: grid; place-items: center; font-size: 96px; }
+.calm-pic img { width: 100%; height: 100%; object-fit: cover; }
+
+/* --- Elternsperre / Alarm --------------------------------------------------------------- */
+.gate {
+  position: fixed; inset: 0; z-index: 40; background: rgba(8, 10, 22, .94);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+}
+.gate-box { text-align: center; }
+.gate-box p { color: var(--soft); font-size: 20px; margin: 0 0 6px; }
+.gate-box h2 { font-size: 44px; margin: 0 0 26px; }
+.gate-a { display: flex; gap: 18px; justify-content: center; }
+.gate-a button { width: 96px; height: 96px; border-radius: 24px; background: var(--panel); font-size: 40px; font-weight: 800; }
+.gate-cancel { margin-top: 30px; color: var(--soft); font-size: 18px; padding: 12px 24px; }
+.alarm { font-size: 130px; }
+
+.empty {
+  position: absolute; left: 30px; right: 320px; top: 50%; transform: translateY(-50%);
+  text-align: center; color: var(--soft); font-size: 26px;
+}
+.empty .small { font-size: 16px; line-height: 1.5; max-width: 520px; margin: 14px auto 0; }

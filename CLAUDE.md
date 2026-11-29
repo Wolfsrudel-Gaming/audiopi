@@ -101,7 +101,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 ├── uninstall.sh
 ├── soundpi/               # Python: core (API+UI-Server), voice (Weckwort+STT), assistant,
 │                          #   intents (deutsche Befehle), player, sources/ (mpd, airplay, spotify)
-├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build)
+├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* = Kindermodus
 ├── config/                # Vorlagen: asound.conf, mpd.conf, shairport-sync.conf, raspotify, soundpi.toml
 ├── systemd/               # soundpi-core/-voice/-squeezelite/-music-assistant/-tidal-connect.service,
 │                          #   dropins/ (bluealsa), tmpfiles, sudoers
@@ -133,6 +133,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - **Bluetooth:** bluez-alsa (`bluealsa -p a2dp-sink`, `bluealsa-aplay --pcm=music`), Titel/Steuerung
   per dbus-fast über BlueZ MediaPlayer1, eigener Agent (NoInputNoOutput, nur im Kopplungsmodus).
   PipeWire-Bluetooth der Desktop-Sitzung ist abgeschaltet (WirePlumber).
+- **Kindermodus:** eigene Seite `ui/kids.html` (Route `/kids`, `/` leitet um, solange aktiv),
+  Logik in `soundpi/kids.py`, Einstellungen in `/var/lib/soundpi/kids.json`. Max. 6 Kacheln
+  (radio/library/streaming), Lautstärke-Grenze in `Soundpi.set_volume`, Sprache aus über
+  `state.listen`, Ruhebild nach `calm_after` s, Elternsperre: Schloss 3 s + Rechenaufgabe (nur UI).
+  Leitlinie: bedienen statt fesseln – keine Animationen/Videos, wenige große Ziele.
 - **Erweiterbarkeit:** Alles über die HTTP/WebSocket-API von soundpi-core (`/api/...`, `/ws`) –
   Andockpunkt für Home Assistant (Phase 3) und Fernbedienung (Phase 4).
 
@@ -146,6 +151,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       mit Bildschirmtastatur, Sprachbefehle „… auf Spotify/Tidal/YouTube“ (2026-11-29)
 - [x] Getestet ohne Pi: MA-Einrichtung/Anmeldung/Suche/Abspielen gegen echten MA-Server 2.10.14
       (auch mit Python 3.11), Bluetooth-Logik gegen nachgebautes BlueZ (D-Bus)
+- [x] Kindermodus: Kinderseite, Kacheln per Gedrückthalten, Einstellungen, Schlaf-Timer,
+      Elternsperre (2026-11-29; im Browser durchgespielt, pytest)
+- [ ] Offen auf echter Hardware: Kindermodus mit echtem Kleinkind testen (Tippgenauigkeit,
+      Ruhebild-Zeit, Lautstärke-Grenze am Lautsprecher)
 - [ ] Offen auf echter Hardware: WM8960-Mixer-Reglernamen, Mikro-Pegel, Weckwort-Schwelle,
       Kaltstartzeit, Kiosk-Autostart unter labwc
 - [ ] Offen auf echter Hardware: Tidal Connect (armhf-Image, nicht ausführbar getestet),

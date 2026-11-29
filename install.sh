@@ -136,7 +136,11 @@ PKGS=(mpd mpc shairport-sync avahi-daemon alsa-utils python3-venv python3-dev cu
 [ "$STREAMING" = 1 ] && PKGS+=(squeezelite)
 [ "$BT" = 1 ] && PKGS+=(bluez bluez-alsa-utils)
 if [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; then
-  command -v docker >/dev/null || PKGS+=(docker.io)
+  if ! command -v docker >/dev/null; then
+    PKGS+=(docker.io)
+    # Trixie: das docker-Kommando ist ein eigenes Paket (bei docker.io nur "empfohlen")
+    if apt-cache policy docker-cli 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(docker-cli); fi
+  fi
 fi
 if [ "$KIOSK" = 1 ]; then
   PKGS+=(fonts-noto-color-emoji)   # Bildsymbole im Kindermodus
@@ -353,6 +357,10 @@ else
 fi
 
 # --- 6b. Streaming: Music Assistant + Tidal Connect -------------------------------------------
+if { [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; } && ! command -v docker >/dev/null; then
+  warn "Docker fehlt (sudo apt install docker.io docker-cli) – Music Assistant und Tidal Connect übersprungen"
+  STREAMING=0; TIDAL=0
+fi
 if [ "$STREAMING" = 1 ]; then
   step "Music Assistant (Spotify, Tidal, YouTube Music)"
   # Der Debian-Squeezelite-Dienst würde als zweiter Player "$(hostname)" auftauchen

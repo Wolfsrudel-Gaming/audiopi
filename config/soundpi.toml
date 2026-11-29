@@ -1,0 +1,74 @@
+# Soundpi – Konfiguration   (/etc/soundpi/config.toml)
+# Nach Änderungen:  sudo systemctl restart soundpi-core soundpi-voice
+
+[general]
+name = "Soundpi"
+# "127.0.0.1" = nur das Display.  "0.0.0.0" = Oberfläche auch vom Handy/PC im WLAN.
+http_host = "127.0.0.1"
+http_port = 8080
+
+[audio]
+card = "wm8960soundcard"
+master_control = "Playback"   # Hardware-Regler (Lautsprecher + 3,5 mm)
+start_volume = 45
+volume_step = 8               # Schrittweite für "lauter"/"leiser" in Prozent
+max_volume = 100              # z. B. 80, um die kleinen Lautsprecher zu schonen
+duck_percent = 25             # Musiklautstärke, während der Sprachassistent zuhört
+
+[voice]
+enabled = true
+# Weckwort: "openwakeword" (empfohlen) mit Modell "hey_jarvis", "alexa" oder "hey_mycroft"
+#           oder "vosk" mit einem deutschen Wort aus vosk_wake_words (z. B. "computer")
+wake_engine = "openwakeword"
+wake_model = "hey_jarvis"
+wake_threshold = 0.5          # höher = weniger Fehlauslösungen, niedriger = empfindlicher
+vosk_wake_words = ["computer"]
+command_timeout = 7.0         # max. Sekunden für einen Befehl
+silence_timeout = 1.2         # Sekunden Stille = Befehl zu Ende
+
+[ui]
+idle_clock_after = 90         # Sekunden Pause -> große Uhr
+dim_after = 600               # Sekunden ohne Berührung (und ohne Musik) -> abdunkeln, 0 = nie
+accent = "#5eead4"
+
+[weather]
+enabled = true
+place = "Berlin"
+latitude = 52.52
+longitude = 13.41
+
+# Radiosender: name, url, optional aliases (für die Spracherkennung)
+[[radio]]
+name = "Deutschlandfunk"
+aliases = ["dlf", "deutschland funk"]
+url = "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"
+
+[[radio]]
+name = "Deutschlandfunk Kultur"
+aliases = ["kultur", "dlf kultur"]
+url = "https://st02.sslstream.dlf.de/dlf/02/128/mp3/stream.mp3"
+
+[[radio]]
+name = "Deutschlandfunk Nova"
+aliases = ["nova"]
+url = "https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3"
+
+[[radio]]
+name = "1LIVE"
+aliases = ["eins live", "einslive", "one live"]
+url = "https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3"
+
+[[radio]]
+name = "SWR3"
+aliases = ["swr drei", "s w r drei"]
+url = "https://liveradio.swr.de/sw282p3/swr3/play.mp3"
+
+[[radio]]
+name = "Bayern 3"
+aliases = ["bayern drei"]
+url = "https://dispatcher.rndfnk.com/br/br3/live/mp3/mid"
+
+[[radio]]
+name = "FluxFM"
+aliases = ["flux", "flux fm"]
+url = "https://streams.fluxfm.de/live/mp3-320/audio/"

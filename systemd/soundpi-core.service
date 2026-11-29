@@ -1,0 +1,19 @@
+[Unit]
+Description=Soundpi Core (Oberfläche, Player, Assistent)
+After=network-online.target sound.target mpd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=soundpi
+Group=soundpi
+SupplementaryGroups=audio
+WorkingDirectory=/opt/soundpi
+Environment=SOUNDPI_CONFIG=/etc/soundpi/config.toml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/soundpi/venv/bin/python -m soundpi.core
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

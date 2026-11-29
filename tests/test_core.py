@@ -1,0 +1,138 @@
+"""API-Tests im Demo-Modus (ohne Audio-Hardware)."""
+
+import asyncio
+import subprocess
+from pathlib import Path
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from soundpi import config
+from soundpi.core import make_app
+from soundpi.sources.airplay import parse_items
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_shipped_config_loads():
+    cfg = config.load(str(ROOT / "config" / "soundpi.toml"))
+    assert cfg["voice"]["wake_model"] == "hey_jarvis"
+    assert len(cfg["radio"]) >= 5
+    assert all("url" in s and "name" in s for s in cfg["radio"])
+    assert cfg["mpd"]["port"] == 6600  # Standardwert bleibt erhalten
+
+
+def test_no_voice_awk_only_touches_voice_section(tmp_path):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text((ROOT / "config" / "soundpi.toml").read_text())
+    out = subprocess.run(
+        ["awk", '/^\\[/{s=($0=="[voice]")} s && /^enabled *=/{$0="enabled = false"} {print}', str(cfg)],
+        capture_output=True, text=True, check=True).stdout
+    cfg.write_text(out)
+    loaded = config.load(str(cfg))
+    assert loaded["voice"]["enabled"] is False
+    assert loaded["weather"]["enabled"] is True
+
+
+def test_airplay_metadata_parser():
+    import base64
+    title = base64.b64encode("Bohemian Rhapsody".encode()).decode()
+    buf = (
+        "<item><type>636f7265</type><code>6d696e6d</code><length>17</length>\n"
+        f"<data encoding=\"base64\">\n{title}</data></item>\n"
+        "<item><type>73736e63</type><code>70626567</code><length>0</length></item>\n"
+        "<item><type>636f7265</type>"
+    )
+    items, rest = parse_items(buf)
+    assert items == [("core", "minm", b"Bohemian Rhapsody"), ("ssnc", "pbeg", b"")]
+    assert rest.strip().startswith("<item>")
+
+
+@pytest.fixture
+def client(tmp_path):
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    app = make_app(cfg, demo=True)
+    loop = asyncio.new_event_loop()
+    c = TestClient(TestServer(app), loop=loop)
+    loop.run_until_complete(c.start_server())
+    yield c, loop
+    loop.run_until_complete(c.close())
+    loop.close()
+
+
+def run(loop, coro):
+    return loop.run_until_complete(coro)
+
+
+def test_state_and_controls(client):
+    c, loop = client
+
+    async def go():
+        st = await (await c.get("/api/state")).json()
+        assert st["now"]["status"] == "play"
+        first = st["now"]["title"]
+        assert (await (await c.post("/api/player/next")).json())["ok"]
+        await asyncio.sleep(0.1)
+        st = await (await c.get("/api/state")).json()
+        assert st["now"]["title"] != first
+        await c.post("/api/player/toggle")
+        st = await (await c.get("/api/state")).json()
+        assert st["now"]["status"] == "pause"
+        r = await (await c.post("/api/volume", json={"value": 33})).json()
+        assert r["volume"] == 33
+    run(loop, go())
+
+
+def test_voice_commands(client):
+    c, loop = client
+
+    async def go():
+        r = await (await c.post("/api/voice/command", json={"text": "lautstärke auf zwanzig"})).json()
+        assert r["intent"] == "volume_set"
+        st = await (await c.get("/api/state")).json()
+        assert st["volume"] == 20
+        r = await (await c.post("/api/voice/command", json={"text": "spiel deutschlandfunk"})).json()
+        assert r["reply"] == "Hier ist Deutschlandfunk."
+        st = await (await c.get("/api/state")).json()
+        assert st["now"]["station"] == "Deutschlandfunk"
+        r = await (await c.post("/api/voice/command", json={"text": "timer zehn sekunden"})).json()
+        assert "10 Sekunden" in r["reply"]
+        st = await (await c.get("/api/state")).json()
+        assert len(st["timers"]) == 1
+        await c.delete("/api/timer/all")
+        st = await (await c.get("/api/state")).json()
+        assert st["timers"] == []
+    run(loop, go())
+
+
+def test_radio_and_library(client):
+    c, loop = client
+
+    async def go():
+        stations = await (await c.get("/api/radio")).json()
+        assert stations[0]["name"] == "Deutschlandfunk"
+        r = await (await c.post("/api/radio/play", json={"index": 3})).json()
+        assert r["ok"]
+        artists = await (await c.get("/api/library/artists")).json()
+        assert artists
+        r = await c.get("/")
+        assert r.status == 200 and "Soundpi" in await r.text()
+        r = await c.get("/ui/app.js")
+        assert r.status == 200
+    run(loop, go())
+
+
+def test_alt_text_prefers_station(client):
+    c, loop = client
+
+    async def go():
+        r = await (await c.post("/api/voice/command",
+                                json={"text": "spiel es war er drei", "alt": "spiel swr drei"})).json()
+        assert r["reply"] == "Hier ist SWR3."
+        r = await (await c.post("/api/voice/command", json={"text": "shop", "alt": "stopp"})).json()
+        assert r["intent"] == "pause"
+        r = await (await c.post("/api/voice/command",
+                                json={"text": "träume zehn minuten", "alt": "timer zehn minuten"})).json()
+        assert r["intent"] == "timer_set"
+    run(loop, go())

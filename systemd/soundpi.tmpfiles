@@ -1,0 +1,3 @@
+# /etc/tmpfiles.d/soundpi.conf – Laufzeitordner und AirPlay-Metadaten-Pipe
+d /run/soundpi 0755 soundpi soundpi -
+p /run/soundpi/shairport-metadata 0666 soundpi soundpi -

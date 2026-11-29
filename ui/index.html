@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Soundpi</title>
+  <link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+  <div id="backdrop" aria-hidden="true"></div>
+
+  <nav class="rail">
+    <button class="nav active" data-view="now"><i data-icon="note"></i><span>Jetzt</span></button>
+    <button class="nav" data-view="radio"><i data-icon="radio"></i><span>Radio</span></button>
+    <button class="nav" data-view="library"><i data-icon="library"></i><span>Musik</span></button>
+    <button class="nav" data-view="timer"><i data-icon="timer"></i><span>Timer</span></button>
+    <button class="nav" data-view="system"><i data-icon="tune"></i><span>System</span></button>
+    <div class="rail-spacer"></div>
+    <button id="mic" class="mic" aria-label="Sprachbefehl"><i data-icon="mic"></i></button>
+  </nav>
+
+  <main>
+    <header class="top">
+      <h1 id="view-title">Jetzt</h1>
+      <div class="top-right">
+        <span id="timer-chip" class="chip hidden"><i data-icon="timer"></i><b></b></span>
+        <span id="mic-off-chip" class="chip warn hidden"><i data-icon="micoff"></i>Mikro aus</span>
+        <span id="offline-chip" class="chip warn hidden">Verbindung …</span>
+        <time id="clock">--:--</time>
+      </div>
+    </header>
+
+    <!-- Jetzt läuft -->
+    <section id="view-now" class="view active">
+      <div id="np" class="np hidden">
+        <div class="cover-wrap">
+          <img id="np-cover" class="cover" alt="">
+          <div id="np-cover-fallback" class="cover fallback"><i data-icon="note"></i><span></span></div>
+        </div>
+        <div class="np-info">
+          <div class="np-meta">
+            <span id="np-source" class="pill"></span>
+            <h2 id="np-title"></h2>
+            <p id="np-artist"></p>
+            <p id="np-album" class="muted"></p>
+          </div>
+          <div id="np-progress" class="progress">
+            <div class="bar"><div class="fill"></div></div>
+            <div class="times"><span class="pos">0:00</span><span class="dur">0:00</span></div>
+          </div>
+          <div id="np-live" class="live hidden"><span class="dot"></span>LIVE</div>
+          <div class="controls">
+            <button id="btn-prev" class="ctl" aria-label="Zurück"><i data-icon="prev"></i></button>
+            <button id="btn-play" class="ctl play" aria-label="Abspielen/Pause"><i data-icon="play"></i></button>
+            <button id="btn-next" class="ctl" aria-label="Weiter"><i data-icon="next"></i></button>
+          </div>
+          <p id="np-hint" class="hint hidden"></p>
+        </div>
+      </div>
+
+      <div id="idle" class="idle">
+        <div class="idle-clock" id="idle-clock">--:--</div>
+        <div class="idle-date" id="idle-date"></div>
+        <div class="idle-weather" id="idle-weather"></div>
+        <div class="idle-actions">
+          <button class="big-btn" id="idle-radio"><i data-icon="radio"></i><span>Radio</span></button>
+          <button class="big-btn" id="idle-shuffle"><i data-icon="shuffle"></i><span>Zufallsmix</span></button>
+        </div>
+        <p class="idle-hint" id="idle-hint">Spotify oder AirPlay: einfach am Handy „Soundpi“ wählen.</p>
+      </div>
+    </section>
+
+    <!-- Radio -->
+    <section id="view-radio" class="view">
+      <div id="stations" class="tiles"></div>
+    </section>
+
+    <!-- Bibliothek -->
+    <section id="view-library" class="view">
+      <div class="lib-bar">
+        <div class="seg" id="lib-tabs">
+          <button data-tab="artists" class="active">Künstler</button>
+          <button data-tab="albums">Alben</button>
+          <button data-tab="playlists">Playlists</button>
+        </div>
+        <button class="btn accent" id="lib-shuffle"><i data-icon="shuffle"></i>Alles zufällig</button>
+      </div>
+      <div id="lib-crumb" class="crumb hidden">
+        <button class="btn ghost" id="lib-back"><i data-icon="back"></i>Zurück</button>
+        <b id="lib-crumb-title"></b>
+        <button class="btn" id="lib-play-artist"><i data-icon="play"></i>Alle abspielen</button>
+      </div>
+      <div id="lib-list" class="list"></div>
+    </section>
+
+    <!-- Timer -->
+    <section id="view-timer" class="view">
+      <div class="timer-layout">
+        <div>
+          <h3>Neuer Timer</h3>
+          <div class="presets" id="timer-presets"></div>
+          <div class="stepper">
+            <button class="ctl small" id="t-minus"><i data-icon="minus"></i></button>
+            <div class="stepper-val"><b id="t-val">5</b><span>Minuten</span></div>
+            <button class="ctl small" id="t-plus"><i data-icon="plus"></i></button>
+            <button class="btn accent" id="t-start"><i data-icon="play"></i>Start</button>
+          </div>
+        </div>
+        <div>
+          <h3>Laufend</h3>
+          <div id="timer-list" class="timer-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- System -->
+    <section id="view-system" class="view">
+      <div class="sys-grid">
+        <div class="card">
+          <h3>Status</h3>
+          <dl id="sys-status"></dl>
+        </div>
+        <div class="card">
+          <h3>Dienste</h3>
+          <ul id="sys-services" class="services"></ul>
+        </div>
+        <div class="card">
+          <h3>Sprachsteuerung</h3>
+          <div class="row">
+            <span>Mikrofon</span>
+            <button class="toggle" id="sys-mic" role="switch"><span></span></button>
+          </div>
+          <p class="muted small" id="sys-wake"></p>
+          <div class="chips" id="sys-examples"></div>
+        </div>
+        <div class="card">
+          <h3>Aktionen</h3>
+          <div class="actions">
+            <button class="btn" data-action="restart-audio"><i data-icon="restart"></i>Audio neu starten</button>
+            <button class="btn" data-action="restart-voice"><i data-icon="restart"></i>Sprache neu starten</button>
+            <button class="btn" data-action="reboot"><i data-icon="restart"></i>Neustart</button>
+            <button class="btn danger" data-action="poweroff"><i data-icon="power"></i>Ausschalten</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lautstärke (immer sichtbar) -->
+    <footer class="volume">
+      <button id="vol-mute" class="ctl small" aria-label="Stumm"><i data-icon="vol"></i></button>
+      <button id="vol-down" class="ctl small" aria-label="Leiser"><i data-icon="minus"></i></button>
+      <div id="vol-slider" class="slider" role="slider" aria-label="Lautstärke">
+        <div class="track"><div class="fill"></div></div><div class="thumb"></div>
+      </div>
+      <button id="vol-up" class="ctl small" aria-label="Lauter"><i data-icon="plus"></i></button>
+      <b id="vol-val" class="vol-val">--</b>
+    </footer>
+  </main>
+
+  <!-- Sprach-Overlay -->
+  <div id="voice" class="overlay hidden">
+    <div class="orb"><span></span><span></span><span></span><i data-icon="mic"></i></div>
+    <p id="voice-text" class="voice-text"></p>
+    <p id="voice-reply" class="voice-reply"></p>
+  </div>
+
+  <!-- Timer-Alarm -->
+  <div id="alarm" class="overlay alarm hidden">
+    <i data-icon="timer" class="alarm-icon"></i>
+    <h2>Timer abgelaufen</h2>
+    <button class="btn accent huge" id="alarm-stop">Stopp</button>
+  </div>
+
+  <!-- Bestätigung -->
+  <div id="confirm" class="overlay hidden">
+    <div class="dialog">
+      <p id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" id="confirm-no">Abbrechen</button>
+        <button class="btn danger" id="confirm-yes">Ja</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dim" class="dim hidden"></div>
+  <div id="toast" class="toast"></div>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>

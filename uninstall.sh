@@ -1,0 +1,31 @@
+#!/bin/bash
+# Soundpi entfernen. Musik (/srv/soundpi/music), Einstellungen (/etc/soundpi) und die
+# Pakete (mpd, shairport-sync, raspotify) bleiben erhalten.
+# Gesicherte Originale (*.bak) werden auf Wunsch zurückgespielt.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Bitte mit sudo starten." >&2; exit 1; }
+TARGET_USER="${SUDO_USER:-}"
+
+ask() { local a; read -r -p "? $1 [j/N] " a </dev/tty || a=""; [[ "$a" =~ ^[jJyY] ]]; }
+
+systemctl disable --now soundpi-voice soundpi-core soundpi-mixer 2>/dev/null || true
+rm -f /etc/systemd/system/soundpi-{core,voice,mixer}.service /etc/sudoers.d/soundpi /etc/tmpfiles.d/soundpi.conf
+systemctl daemon-reload
+rm -rf /opt/soundpi /run/soundpi
+if [ -n "$TARGET_USER" ]; then
+  H="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+  rm -f "$H/.config/autostart/soundpi-kiosk.desktop" \
+        "$H/.config/wireplumber/wireplumber.conf.d/51-soundpi.conf" \
+        "$H/.config/wireplumber/main.lua.d/51-soundpi.lua"
+fi
+echo "Soundpi-Dienste und Programm entfernt."
+
+for f in /etc/asound.conf /etc/mpd.conf /etc/shairport-sync.conf /etc/raspotify/conf; do
+  if [ -e "$f.bak" ] && ask "Original von $f wiederherstellen?"; then mv "$f.bak" "$f"; echo "  $f wiederhergestellt"; fi
+done
+for f in /boot/firmware/config.txt /boot/firmware/cmdline.txt; do
+  if [ -e "$f.bak" ] && ask "Original von $f wiederherstellen (deaktiviert den HAT)?"; then
+    mv "$f.bak" "$f"; echo "  $f wiederhergestellt – Neustart nötig"
+  fi
+done
+echo "Fertig. Behalten: /etc/soundpi, /srv/soundpi/music, /var/lib/soundpi"

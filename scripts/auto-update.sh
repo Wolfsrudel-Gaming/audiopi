@@ -2,11 +2,14 @@
 # =============================================================================
 #  Soundpi Auto-Update – holt neue Versionen vom GitHub-Branch und spielt sie ein.
 #
-#  Läuft als root über soundpi-update.timer (nachts) oder soundpi-update-now.service
-#  ("Jetzt aktualisieren" am Display, Option --now).
+#  Läuft als root über
+#    - soundpi-update.timer        alle 10 Minuten (kurzer Abgleich, lädt nur bei Neuem),
+#    - soundpi-update-listen       sofort, wenn GitHub per Push (ntfy) eine neue Version meldet,
+#    - soundpi-update-now.service  "Jetzt nach Updates suchen" am Display (Option --now).
 #
-#  Ablauf: git fetch -> nichts Neues? fertig. -> spielt Musik? verschieben (außer --now)
-#          -> git merge --ff-only -> install.sh --update -> Core antwortet? fertig.
+#  Ablauf: git ls-remote -> nichts Neues? fertig.
+#          -> lief in den letzten 5 Min. Musik oder wurde das Display bedient? warten (außer --now)
+#          -> git fetch + merge --ff-only -> install.sh --update -> Core antwortet? fertig.
 #          Sonst: zurück auf die vorige Version, erneut installieren, Fehler melden.
 #  Ergebnis steht in /var/lib/soundpi/update.json (zeigt das Display unter System).
 # =============================================================================
@@ -16,6 +19,7 @@ CONF="${SOUNDPI_INSTALL_CONF:-/etc/soundpi/install.conf}"
 STATUS="${SOUNDPI_UPDATE_STATUS:-/var/lib/soundpi/update.json}"
 CORE_URL="${SOUNDPI_URL:-http://127.0.0.1:8080}"
 LOCK="${SOUNDPI_UPDATE_LOCK:-/run/soundpi-update.lock}"
+IDLE_SECONDS="${SOUNDPI_IDLE_SECONDS:-300}"   # so lange keine Musik/Bedienung vor einem Update
 NOW=0
 [ "${1:-}" = "--now" ] && NOW=1
 
@@ -28,7 +32,7 @@ try:
 except (OSError, ValueError):
     data = {}
 data.update(result=result, message=message, checked_at=time.time())
-if commit and result in ("current", "updated", "postponed"):
+if commit and result in ("current", "updated", "waiting"):
     data["commit"] = commit  # installierte Version
 if result == "updated":
     data["updated_at"] = time.time()
@@ -53,22 +57,44 @@ g() { sudo -u "$TARGET_USER" git -C "$REPO_DIR" "$@"; }
 
 [ -d "$REPO_DIR/.git" ] || { status error "Projektordner $REPO_DIR ist kein Git-Repository"; exit 1; }
 BRANCH="$(g rev-parse --abbrev-ref HEAD)"
-if ! g -c credential.interactive=never fetch -q origin "$BRANCH" 2>/tmp/soundpi-fetch.err; then
+OLD="$(g rev-parse HEAD)"
+# 1) Kurzer Abgleich ohne Download
+if ! REMOTE="$(g -c credential.interactive=never ls-remote origin "refs/heads/$BRANCH" 2>/tmp/soundpi-fetch.err)"; then
   status error "GitHub nicht erreichbar oder Anmeldung fehlt ($(head -c 120 /tmp/soundpi-fetch.err | tr '\n' ' '))"
   exit 1
 fi
-OLD="$(g rev-parse HEAD)"
-NEW="$(g rev-parse "origin/$BRANCH")"
-SHORT="${NEW:0:7}"
-
-if [ "$OLD" = "$NEW" ]; then
+REMOTE="${REMOTE%%[[:space:]]*}"
+if [ -z "$REMOTE" ]; then
+  status error "Branch $BRANCH gibt es auf GitHub nicht mehr"
+  exit 1
+fi
+if [ "$REMOTE" = "$OLD" ]; then
   status current "Soundpi ist aktuell" "$OLD"
   exit 0
 fi
+NEW="$REMOTE"
+SHORT="${NEW:0:7}"
 BAD="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bad_commit",""))' "$STATUS" 2>/dev/null || true)"
 if [ "$NEW" = "$BAD" ] && [ "$NOW" = 0 ]; then
   status failed "Version $SHORT ließ sich nicht installieren – warte auf eine neuere" "$NEW"
   exit 0
+fi
+# 2) Nur einspielen, wenn gerade niemand Musik hört oder das Display bedient
+if [ "$NOW" = 0 ]; then
+  IDLE="$(curl -fs -m 5 "$CORE_URL/api/idle" | python3 -c \
+    'import json,sys; print(int(json.load(sys.stdin).get("idle_for", 0)))' 2>/dev/null || echo unknown)"
+  if [ "$IDLE" != unknown ] && [ "$IDLE" -lt "$IDLE_SECONDS" ]; then
+    status waiting "Neue Version $SHORT bereit – wird eingespielt, sobald $((IDLE_SECONDS / 60)) Minuten keine Musik lief und niemand das Display bedient hat" "$OLD"
+    exit 0
+  fi
+fi
+
+if ! g -c credential.interactive=never fetch -q origin "$BRANCH" 2>/tmp/soundpi-fetch.err; then
+  status error "Download von GitHub fehlgeschlagen ($(head -c 120 /tmp/soundpi-fetch.err | tr '\n' ' '))"
+  exit 1
+fi
+if [ "$(g rev-parse "origin/$BRANCH")" != "$NEW" ]; then
+  NEW="$(g rev-parse "origin/$BRANCH")"; SHORT="${NEW:0:7}"
 fi
 if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
   status error "Lokale Änderungen im Projektordner $REPO_DIR – automatisches Update übersprungen"
@@ -78,14 +104,6 @@ if ! g merge-base --is-ancestor "$OLD" "$NEW"; then
   status error "Der Branch $BRANCH wurde umgeschrieben – bitte einmal von Hand aktualisieren"
   exit 1
 fi
-if [ "$NOW" = 0 ]; then
-  if curl -fs -m 5 "$CORE_URL/api/state" | python3 -c \
-      'import json,sys; sys.exit(0 if json.load(sys.stdin)["now"].get("status") == "play" else 1)' 2>/dev/null; then
-    status postponed "Neue Version $SHORT bereit – verschoben, weil gerade Musik läuft" "$OLD"
-    exit 0
-  fi
-fi
-
 SUBJECT="$(g log -1 --format=%s "$NEW")"
 echo "[soundpi-update] $OLD -> $NEW: $SUBJECT"
 g merge -q --ff-only "origin/$BRANCH"

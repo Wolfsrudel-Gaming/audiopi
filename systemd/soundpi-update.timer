@@ -1,12 +1,12 @@
 [Unit]
-Description=Soundpi: nächtliche Suche nach Updates
+Description=Soundpi: alle 10 Minuten kurz nach Updates schauen
 
 [Timer]
-# Täglich gegen 3:30 Uhr (zufällig bis zu 45 Min. später) und 1 Stunde nach dem Einschalten,
-# falls der Soundpi nachts aus ist. Läuft Musik, wird das Update verschoben.
-OnCalendar=*-*-* 03:30
-RandomizedDelaySec=45min
-OnBootSec=1h
+# Der Abgleich ist winzig (git ls-remote). Eingespielt wird nur, wenn 5 Minuten lang
+# keine Musik lief und niemand das Display bedient hat.
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
 
 [Install]
 WantedBy=timers.target

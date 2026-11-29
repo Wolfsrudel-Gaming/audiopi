@@ -34,19 +34,24 @@ Optionen: `--no-voice` (ohne Sprachsteuerung), `--no-kiosk` (keine Vollbild-Ober
 
 ### Automatische Updates
 
-Der Soundpi holt sich neue Versionen selbst: jede Nacht gegen 3:30 Uhr (und eine Stunde nach dem
-Einschalten, falls er nachts aus ist) schaut er auf GitHub nach dem Branch, von dem du installiert
-hast, und spielt Neues mit `install.sh --update` ein.
+Der Soundpi spielt neue Versionen selbst ein – aber nie, während jemand ihn benutzt:
 
-- **Kein Update während Musik läuft** – dann am nächsten Tag.
-- **Keine Änderungen an Boot-Dateien, kein automatischer Neustart.** Deine Auswahl bei der
-  Installation (z. B. Tidal Connect ja/nein) wird übernommen, Einstellungen bleiben.
-- **Rückfall:** Startet der Soundpi nach dem Update nicht sauber, wird automatisch die vorige
-  Version wiederhergestellt; die fehlerhafte Version wird nicht noch einmal versucht.
-- Am Display unter **System → Updates**: Version, letztes Ergebnis, Automatik an/aus,
-  „Jetzt nach Updates suchen“.
+- **Nur nach 5 Minuten Ruhe:** keine Musik (egal welche Quelle) und keine Berührung am Display
+  (Eltern- oder Kinderansicht) und kein Sprachbefehl in den letzten 5 Minuten.
+- **Alle 10 Minuten** ein winziger Abgleich mit GitHub (lädt nur, wenn es wirklich Neues gibt).
+- **Sofort-Meldung (optional):** Bei jedem Push auf GitHub meldet eine GitHub Action die neue
+  Version über einen geheimen [ntfy](https://ntfy.sh)-Kanal; der Soundpi lauscht darauf und prüft sofort.
+  Einrichtung einmalig: Am Display unter **System → Updates** steht der Kanalname. Im GitHub-Repo
+  unter *Settings → Secrets and variables → Actions* ein Secret **`SOUNDPI_NTFY_TOPIC`** mit diesem
+  Namen anlegen. (Eigener ntfy-Server: Variable `SOUNDPI_NTFY_SERVER` in GitHub und
+  `push_server` unter `[update]` in `/etc/soundpi/config.toml`.)
+- **Sicher:** keine Änderungen an Boot-Dateien, kein automatischer Neustart; deine Auswahl bei der
+  Installation und alle Einstellungen bleiben. Startet der Soundpi nach einem Update nicht sauber,
+  wird automatisch die vorige Version wiederhergestellt und die fehlerhafte nicht erneut versucht.
+- Am Display unter **System → Updates**: Version, Ergebnis, Automatik an/aus,
+  „Jetzt nach Updates suchen“ (spielt sofort ein, auch wenn gerade Musik läuft).
 - Von Hand: `sudo /opt/soundpi/scripts/auto-update.sh --now`, Protokoll:
-  `journalctl -u soundpi-update -u soundpi-update-now`.
+  `journalctl -u soundpi-update -u soundpi-update-now -u soundpi-update-listen`.
 - Ist das GitHub-Repo privat, muss der Pi sich ohne Rückfrage anmelden können – einmal:
   `git config --global credential.helper store && git -C ~/soundpi pull` (Token eingeben).
 - Lokale Änderungen im Ordner `~/soundpi` blockieren das automatische Update (wird am Display angezeigt).

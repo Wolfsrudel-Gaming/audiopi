@@ -1,5 +1,5 @@
 [Unit]
-Description=Soundpi: automatisches Update (nachts, nur wenn keine Musik läuft)
+Description=Soundpi: Update prüfen und einspielen (nur wenn 5 Min. Ruhe)
 After=network-online.target soundpi-core.service
 Wants=network-online.target
 

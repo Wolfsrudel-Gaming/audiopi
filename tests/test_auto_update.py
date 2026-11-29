@@ -44,11 +44,12 @@ def env(tmp_path):
     repo = tmp_path / "soundpi"
     subprocess.run(["git", "clone", "-q", str(origin), str(repo)], check=True)
 
-    # Ersatz-Core: liefert /api/state aus einer Datei
+    # Ersatz-Core: liefert /api/idle und /api/state aus Dateien
     www = tmp_path / "www"
     (www / "api").mkdir(parents=True)
-    state = www / "api" / "state"
-    state.write_text(json.dumps({"now": {"status": "stop"}}))
+    state = www / "api" / "idle"
+    state.write_text(json.dumps({"idle_for": 3600}))
+    (www / "api" / "state").write_text("{}")
     handler = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(www), **k)  # noqa: E731
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -90,15 +91,15 @@ def test_update_flow(env):
     assert code == 0 and st["result"] == "current", out
     assert installs(e) == []
 
-    # Neue Version, aber Musik läuft -> verschoben
+    # Neue Version, aber vor 2 Minuten lief noch Musik / wurde bedient -> warten
     v2 = e["publish"]("v2 neue Funktion")
-    e["state"].write_text(json.dumps({"now": {"status": "play"}}))
+    e["state"].write_text(json.dumps({"idle_for": 120}))
     code, st, out = e["run"]()
-    assert st["result"] == "postponed" and "verschoben" in st["message"], out
-    assert git(e["repo"], "rev-parse", "HEAD") != v2
+    assert st["result"] == "waiting" and "5 Minuten" in st["message"], out
+    assert git(e["repo"], "rev-parse", "HEAD") != v2 and installs(e) == []
 
-    # Nachts ohne Musik -> eingespielt
-    e["state"].write_text(json.dumps({"now": {"status": "pause"}}))
+    # 5 Minuten Ruhe -> eingespielt
+    e["state"].write_text(json.dumps({"idle_for": 301}))
     code, st, out = e["run"]()
     assert code == 0 and st["result"] == "updated", out
     assert "v2 neue Funktion" in st["message"] and st["commit"] == v2
@@ -120,7 +121,7 @@ def test_update_flow(env):
     assert len(installs(e)) == n
 
     # Reparierte Version -> eingespielt; "Jetzt" auch während Musik läuft
-    e["state"].write_text(json.dumps({"now": {"status": "play"}}))
+    e["state"].write_text(json.dumps({"idle_for": 0, "playing": True}))
     v4 = e["publish"]("v4 repariert")
     code, st, out = e["run"]("--now")
     assert code == 0 and st["result"] == "updated" and st["commit"] == v4, out
@@ -133,3 +134,13 @@ def test_local_changes_block_update(env):
     code, st, out = e["run"]()
     assert code == 1 and st["result"] == "error" and "Lokale Änderungen" in st["message"], out
     assert installs(e) == []
+
+
+def test_core_unreachable_still_updates(env):
+    """Antwortet der Core gar nicht, darf das Update trotzdem kommen (es könnte ihn reparieren)."""
+    e = env
+    e["state"].unlink()  # /api/idle -> 404
+    v2 = e["publish"]("v2")
+    (e["state"].parent / "state").write_text("{}")
+    code, st, out = e["run"]()
+    assert st["result"] == "updated" and st["commit"] == v2, out

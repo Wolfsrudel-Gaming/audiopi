@@ -138,9 +138,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   (radio/library/streaming), Lautstärke-Grenze in `Soundpi.set_volume`, Sprache aus über
   `state.listen`, Ruhebild nach `calm_after` s, Elternsperre: Schloss 3 s + Rechenaufgabe (nur UI).
   Leitlinie: bedienen statt fesseln – keine Animationen/Videos, wenige große Ziele.
-- **Auto-Update:** `soundpi-update.timer` (03:30 + bis 45 Min. zufällig, OnBootSec=1h) →
-  `scripts/auto-update.sh`: git fetch des aktuellen Branches als Desktop-Benutzer, nur Fast-Forward,
-  nicht während Wiedergabe (außer `--now` vom Display), dann `install.sh --update` (übernimmt Auswahl
+- **Auto-Update:** `soundpi-update.timer` (alle 10 Min., git ls-remote) und Push über ntfy
+  (`.github/workflows/soundpi-notify.yml` → geheimer Kanal aus `/etc/soundpi/update-topic` →
+  `soundpi-update-listen` → startet `soundpi-update.service`) → `scripts/auto-update.sh`:
+  nur wenn `/api/idle` ≥ 300 s (keine Musik, keine Berührung via `/api/activity`, kein Sprachbefehl;
+  außer `--now` vom Display), nur Fast-Forward, dann `install.sh --update` (übernimmt Auswahl
   aus `/etc/soundpi/install.conf`, keine Boot-Dateien, kein Reboot, keine neuen Paketquellen).
   Core antwortet nicht → Rückfall auf vorigen Commit, `bad_commit` in `/var/lib/soundpi/update.json`.
   Version für das Display in `/opt/soundpi/VERSION.json`.
@@ -161,6 +163,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Elternsperre (2026-11-29; im Browser durchgespielt, pytest)
 - [x] Auto-Update mit Rückfall, Anzeige/Steuerung am Display (2026-11-29; getestet mit echtem
       Git-Remote, Ersatz-Installer und Ersatz-Core)
+- [x] Auto-Update: 5-Min.-Ruhe-Regel, 10-Min.-Abgleich, Push über ntfy + GitHub Action
+      (2026-11-29; Empfang mit echtem ntfy.sh getestet, Senden von hier gedrosselt – 429)
+- [ ] Offen: GitHub-Secret `SOUNDPI_NTFY_TOPIC` setzen und Push-Meldung Ende-zu-Ende prüfen
 - [x] Fix: Trixie braucht `docker-cli` zusätzlich zu `docker.io` (2026-11-29, auf dem Pi gefunden)
 - [ ] Offen auf echter Hardware: Kindermodus mit echtem Kleinkind testen (Tippgenauigkeit,
       Ruhebild-Zeit, Lautstärke-Grenze am Lautsprecher)

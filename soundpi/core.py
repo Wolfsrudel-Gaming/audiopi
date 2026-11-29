@@ -69,6 +69,8 @@ class Soundpi:
         self.kids = Kids(self)
         self.last_station: dict | None = None
         self.mic_muted = False
+        # Letzte "Benutzung": Musik lief, Display berührt oder Sprachbefehl (für Auto-Update)
+        self.last_busy = 0.0
         self.voice = {"state": "idle", "partial": "", "text": "", "reply": "", "at": 0.0,
                       "online": False}
         self.clients: set[web.WebSocketResponse] = set()
@@ -93,6 +95,7 @@ class Soundpi:
         else:
             self.voice["online"] = True
         await self.player.start()
+        self._busy_task = asyncio.create_task(self._busy_watch())
         log.info("Soundpi %s bereit auf http://%s:%s", __version__,
                  self.cfg["general"]["http_host"], self.cfg["general"]["http_port"])
 
@@ -101,6 +104,8 @@ class Soundpi:
         for t in self.timers.items.values():
             t["task"].cancel()
         self.speaker.stop_alarm()
+        if getattr(self, "_busy_task", None):
+            self._busy_task.cancel()
         for ws in list(self.clients):
             await ws.close()
         if self.http:
@@ -191,6 +196,25 @@ class Soundpi:
         await self.mixer.set_volume(value)
         self._save_state()
         self.changed()
+
+    def mark_busy(self) -> None:
+        self.last_busy = time.time()
+
+    def is_playing(self) -> bool:
+        return any(s.status == "play" for s in self.player.sources.values())
+
+    async def _busy_watch(self) -> None:
+        while True:
+            if self.is_playing() or self.voice["state"] != "idle":
+                self.mark_busy()
+            await asyncio.sleep(5)
+
+    def idle_info(self) -> dict:
+        busy = self.is_playing() or self.voice["state"] != "idle"
+        if busy:
+            self.mark_busy()
+        return {"playing": self.is_playing(), "busy": busy,
+                "idle_for": 0.0 if busy else round(time.time() - self.last_busy, 1)}
 
     async def set_voice(self, **fields) -> None:
         self.voice.update(fields, at=time.time())
@@ -641,16 +665,35 @@ async def update_info(request):
     if app.demo:
         return web.json_response({"version": {"commit": "demo", "branch": "main", "date": "", "subject": ""},
                                   "status": {"result": "current", "message": "Soundpi ist aktuell"},
-                                  "auto": True, "next_run": None, "running": False})
+                                  "auto": True, "next_run": None, "running": False,
+                                  "push": {"connected": True, "server": "https://ntfy.sh",
+                                           "topic": "soundpi-demo1234"},
+                                  "idle": app.idle_info()})
     code, out = await run("systemctl", "is-enabled", "soundpi-update.timer", timeout=5)
     auto = {"enabled": True, "disabled": False}.get(out.strip())
+    push = read(app.data_dir / "update-push.json")
+    if request.remote not in ("127.0.0.1", "::1"):
+        push.pop("topic", None)  # geheimer Kanalname nur am Display selbst
     _, nxt = await run("systemctl", "show", "soundpi-update.timer", "-p", "NextElapseUSecRealtime",
                        "--value", timeout=5)
     _, active = await run("systemctl", "is-active", "soundpi-update-now.service", "soundpi-update.service",
                           timeout=5)
     return web.json_response({"version": version, "status": status, "auto": auto,
-                              "next_run": nxt.strip() or None,
+                              "next_run": nxt.strip() or None, "push": push,
+                              "idle": app.idle_info(),
                               "running": "activating" in active})
+
+
+@routes.post("/api/activity")
+async def activity(request):
+    """Das Display meldet Berührungen (gedrosselt), damit Updates nicht mitten in der Bedienung kommen."""
+    sp(request).mark_busy()
+    return web.json_response({"ok": True})
+
+
+@routes.get("/api/idle")
+async def idle(request):
+    return web.json_response(sp(request).idle_info())
 
 
 @routes.post("/api/update/check")
@@ -668,7 +711,7 @@ async def update_auto(request):
     if sp(request).demo:
         return web.json_response({"ok": True, "auto": on})
     code, out = await run("sudo", "-n", "/usr/bin/systemctl", "enable" if on else "disable", "--now",
-                          "soundpi-update.timer", timeout=15)
+                          "soundpi-update.timer", "soundpi-update-listen.service", timeout=15)
     return web.json_response({"ok": code == 0, "auto": on, "output": out.strip()})
 
 

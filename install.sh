@@ -465,20 +465,30 @@ fi
 
 # --- 7b. Auto-Update ----------------------------------------------------------------------
 step "Automatische Updates"
-for unit in soundpi-update.service soundpi-update-now.service soundpi-update.timer; do
+for unit in soundpi-update.service soundpi-update-now.service soundpi-update.timer \
+            soundpi-update-listen.service; do
   put "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
+# Geheimer Kanalname für Push-Meldungen (GitHub Action -> ntfy -> Pi), einmalig erzeugt
+if [ ! -s "$ETC/update-topic" ]; then
+  echo "soundpi-$(head -c 15 /dev/urandom | base32 | tr -d '=' | tr '[:upper:]' '[:lower:]')" >"$ETC/update-topic"
+fi
+chgrp soundpi "$ETC/update-topic"; chmod 0640 "$ETC/update-topic"
+UPDATE_TOPIC="$(cat "$ETC/update-topic")"
 systemctl daemon-reload
-if [ "$UPDATE" = 1 ]; then
-  info "Update-Modus: Auto-Update-Einstellung bleibt, wie sie ist"
-elif [ "$AUTO_UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ]; then
-  systemctl enable -q --now soundpi-update.timer
-  ok "Auto-Update an: nachts werden neue Versionen geholt (aus/an: am Display unter System)"
-elif [ "$AUTO_UPDATE" = 0 ]; then
+if [ "$UPDATE" = 0 ] && [ "$AUTO_UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ]; then
+  systemctl enable -q soundpi-update.timer
+elif [ "$UPDATE" = 0 ] && [ "$AUTO_UPDATE" = 0 ]; then
   systemctl disable -q --now soundpi-update.timer 2>/dev/null || true
-  ok "Auto-Update aus"
+fi
+# Push-Empfänger folgt dem Auto-Update-Schalter
+if systemctl is-enabled -q soundpi-update.timer 2>/dev/null; then
+  systemctl enable -q soundpi-update-listen.service
+  systemctl restart soundpi-update.timer soundpi-update-listen.service || true
+  ok "Auto-Update an: alle 10 Min. + sofort bei Push-Meldung; eingespielt wird nach 5 Min. Ruhe"
 else
-  info "Auto-Update: $(systemctl is-enabled soundpi-update.timer 2>/dev/null || echo aus)"
+  systemctl disable -q --now soundpi-update-listen.service 2>/dev/null || true
+  ok "Auto-Update aus (einschalten: am Display unter System → Updates)"
 fi
 BRANCH_NOW="$(sudo -u "$TARGET_USER" git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")"
 if ! sudo -u "$TARGET_USER" git -C "$REPO_DIR" -c credential.interactive=never ls-remote -q origin >/dev/null 2>&1; then
@@ -531,6 +541,9 @@ cat <<EOF
   Status:                $APP/scripts/status.sh
   Audio-Test:            $APP/scripts/audio-test.sh
   Protokoll:             $LOG
+
+  Sofort-Updates (optional): im GitHub-Repo unter Settings → Secrets and variables → Actions
+  das Secret SOUNDPI_NTFY_TOPIC = $UPDATE_TOPIC anlegen.
 EOF
 if [ "$REBOOT_NEEDED" = 1 ] && [ "$UPDATE" = 1 ]; then
   info "Neustart nötig – wird beim Update nicht automatisch ausgelöst"

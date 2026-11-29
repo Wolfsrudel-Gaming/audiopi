@@ -1,0 +1,32 @@
+# Meldet jedem Soundpi sofort, dass es eine neue Version gibt (Push über ntfy).
+# Einrichtung: im GitHub-Repo unter Settings → Secrets and variables → Actions
+#   Secret  SOUNDPI_NTFY_TOPIC   = Kanalname vom Soundpi-Display (System → Updates)
+#   (optional) Variable SOUNDPI_NTFY_SERVER = eigener ntfy-Server, Standard https://ntfy.sh
+# Ohne Secret wird nichts gesendet – der Soundpi schaut dann nur alle 10 Minuten nach.
+name: Soundpi benachrichtigen
+
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Neue Version an Soundpi melden
+        env:
+          TOPIC: ${{ secrets.SOUNDPI_NTFY_TOPIC }}
+          SERVER: ${{ vars.SOUNDPI_NTFY_SERVER || 'https://ntfy.sh' }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$TOPIC" ]; then
+            echo "SOUNDPI_NTFY_TOPIC nicht gesetzt – keine Push-Meldung (Soundpi prüft alle 10 Minuten)."
+            exit 0
+          fi
+          curl -fsS -m 20 -H "Title: Soundpi-Update" -H "Tags: soundpi" \
+            -d "${BRANCH} ${SHA:0:7}" "${SERVER%/}/${TOPIC}"

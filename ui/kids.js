@@ -124,7 +124,14 @@ function renderCalm() {
 }
 function wake() { lastTouch = Date.now(); $("#calm").classList.add("hidden"); }
 $("#calm").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); wake(); }, true);
-document.addEventListener("pointerdown", () => { lastTouch = Date.now(); }, true);
+let lastActivityReport = 0;
+document.addEventListener("pointerdown", () => {
+  lastTouch = Date.now();
+  if (Date.now() - lastActivityReport > 20000) {   // Auto-Update wartet, solange bedient wird
+    lastActivityReport = Date.now();
+    fetch("/api/activity", { method: "POST" }).catch(() => {});
+  }
+}, true);
 setInterval(() => {
   if (!S) return;
   const calmAfter = (S.kids.calm_after || 15) * 1000;

@@ -670,7 +670,7 @@ async function loadSystem() {
     : "Sprachdienst nicht verbunden. Testbefehle funktionieren trotzdem:";
 }
 /* --- Updates ------------------------------------------------------------------------ */
-const UPD_TEXT = { current: "✓", updated: "✓", postponed: "⏸", failed: "⚠", error: "⚠" };
+const UPD_TEXT = { current: "✓", updated: "✓", waiting: "⏳", failed: "⚠", error: "⚠" };
 let updAuto = null;
 function fmtWhen(ts) {
   if (!ts) return "";
@@ -687,6 +687,13 @@ async function loadUpdate() {
   $("#upd-status").textContent = u.running ? "Update läuft gerade …"
     : st.result ? `${UPD_TEXT[st.result] || ""} ${st.message}${st.checked_at ? " – geprüft " + fmtWhen(st.checked_at) : ""}`
     : "Noch nicht geprüft.";
+  const p = u.push || {};
+  $("#upd-push").innerHTML = !u.auto ? ""
+    : p.last_message_at ? `Sofort-Meldung von GitHub aktiv ✓ (zuletzt ${fmtWhen(p.last_message_at)})`
+    : p.topic ? `Für Sofort-Updates einmalig im GitHub-Repo unter Settings → Secrets and variables → Actions
+       das Secret <b>SOUNDPI_NTFY_TOPIC</b> = <b>${esc(p.topic)}</b> anlegen${p.connected ? " (Empfang bereit)" : ""}.
+       Bis dahin: Abgleich alle 10 Minuten.`
+    : "Prüft alle 10 Minuten. Eingespielt wird nach 5 Min. ohne Musik und Bedienung.";
   updAuto = u.auto;
   $("#upd-auto").classList.toggle("on", !!u.auto);
   $("#upd-auto").disabled = u.auto === null || u.auto === undefined;
@@ -757,13 +764,19 @@ async function loadWeather() {
       ? `${w.place ? w.place + " · " : ""}${Math.round(w.temp)} °C, ${w.text} · ${Math.round(w.min)}° / ${Math.round(w.max)}°` : "";
   } catch (e) { /* offline */ }
 }
+let lastActivityReport = 0;
+function reportActivity() {
+  if (Date.now() - lastActivityReport < 20000) return;   // höchstens alle 20 s
+  lastActivityReport = Date.now();
+  fetch("/api/activity", { method: "POST" }).catch(() => {});
+}
 function wake() { lastTouch = Date.now(); $("#dim").classList.add("hidden"); }
 
 /* --- Start ------------------------------------------------------------------------- */
 function init() {
   renderIcons();
   document.addEventListener("contextmenu", (e) => e.preventDefault());
-  document.addEventListener("pointerdown", () => { lastTouch = Date.now(); }, true);
+  document.addEventListener("pointerdown", () => { lastTouch = Date.now(); reportActivity(); }, true);
   $("#dim").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); wake(); });
 
   $$(".nav").forEach((b) => (b.onclick = () => show(b.dataset.view)));

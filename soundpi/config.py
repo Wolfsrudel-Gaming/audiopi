@@ -50,6 +50,8 @@ DEFAULTS: dict = {
         "services": ["spotify", "tidal", "ytmusic"],
     },
     "bluetooth": {"enabled": True, "name": "", "pair_timeout": 120},
+    # Push-Meldung neuer Versionen (GitHub Action -> ntfy -> Pi); Kanalname in /etc/soundpi/update-topic
+    "update": {"push": True, "push_server": "https://ntfy.sh"},
     "voice": {
         "enabled": True,
         # "openwakeword" (genauer) oder "vosk" (ohne Zusatzpakete)

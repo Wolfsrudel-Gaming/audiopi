@@ -8,7 +8,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from soundpi import config
-from soundpi.core import make_app
+from soundpi.core import SOUNDPI, make_app
 from soundpi.sources.airplay import parse_items
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -207,4 +207,24 @@ def test_update_endpoints_demo(client):
         assert u["auto"] is True and u["status"]["result"] == "current"
         assert (await (await c.post("/api/update/check", json={})).json())["ok"]
         assert (await (await c.post("/api/update/auto", json={"on": False})).json())["auto"] is False
+    run(loop, go())
+
+
+def test_idle_tracking(client):
+    c, loop = client
+
+    async def go():
+        # Demo spielt -> beschäftigt
+        st = await (await c.get("/api/idle")).json()
+        assert st["playing"] and st["busy"] and st["idle_for"] == 0
+        await c.post("/api/player/pause")
+        await asyncio.sleep(0.05)
+        st = await (await c.get("/api/idle")).json()
+        assert not st["busy"] and st["idle_for"] < 5   # gerade noch gespielt
+        # Berührung am Display zählt als Bedienung
+        sp = c.server.app[SOUNDPI]
+        sp.last_busy -= 1000
+        assert (await (await c.get("/api/idle")).json())["idle_for"] >= 1000
+        await c.post("/api/activity")
+        assert (await (await c.get("/api/idle")).json())["idle_for"] < 5
     run(loop, go())

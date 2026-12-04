@@ -1,7 +1,8 @@
 [Unit]
 Description=Soundpi Core (Oberfläche, Player, Assistent)
-After=network-online.target sound.target mpd.service
-Wants=network-online.target
+# Bewusst NICHT nach network-online.target: im Auto gibt es oft kein Netz, und die Oberfläche
+# soll trotzdem sofort da sein. Netz-Quellen verbinden sich von selbst, sobald es Netz gibt.
+After=network.target sound.target mpd.service
 
 [Service]
 Type=simple

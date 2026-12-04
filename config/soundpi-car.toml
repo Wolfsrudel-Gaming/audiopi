@@ -1,0 +1,118 @@
+# Soundpi Auto – Konfiguration   (/etc/soundpi/config.toml)
+# Vorlage für das Profil "car" (sudo ./install.sh --profile car). Einbau: docs/auto/README.md
+# Nach Änderungen:  sudo systemctl restart soundpi-core soundpi-car soundpi-voice
+
+[general]
+profile = "car"
+name = "Soundpi Auto"
+# "127.0.0.1" = nur das Display.  "0.0.0.0" = Oberfläche auch vom Handy im Hotspot erreichbar.
+http_host = "127.0.0.1"
+http_port = 8080
+
+[audio]
+card = "wm8960soundcard"
+volume_step = 4               # Schrittweite für lauter/leiser in Prozent (1 % = 0,5 dB)
+max_volume = 100
+duck_percent = 25             # Musiklautstärke, während der Sprachassistent zuhört
+
+# Klangprozessor CamillaDSP. Equalizer, Loudness, Hochpass usw. stellst du am Display unter
+# "Klang" ein (gespeichert in /var/lib/soundpi/dsp.json) – hier stehen nur die Geräte.
+[dsp]
+enabled = true
+samplerate = 48000            # muss zu /etc/asound.conf passen (dmix auf dem Loopback)
+playback_device = "hw:wm8960soundcard,0"   # USB-DAC: z. B. "hw:DAC,0" (Name aus: aplay -l)
+playback_format = "S32_LE"    # USB-DAC: meist "S16_LE" oder "S24_3_LE"
+layout = "stereo"             # "front_rear" / "front_sub" brauchen einen 4-Kanal-DAC
+
+# Fahrzeug: Welche Leitung an welchem GPIO hängt (BCM-Nummern). -1 = nicht angeschlossen.
+# Schaltungen dazu: docs/auto/04-stromversorgung.md, 05-audio.md, 06-lenkradfernbedienung.md
+[car]
+enabled = true
+ignition_pin = 27             # Zündplus über Optokoppler; -1 = keine Erkennung (Pi bleibt immer an)
+ignition_active_low = true
+ignition_debounce = 3.0       # Sekunden; überbrückt das Wegfallen des Zubehör-Plus beim Anlassen
+shutdown_delay = 30           # Sekunden Nachlauf nach "Zündung aus", dann fährt der Pi herunter
+hold_pin = 24                 # Selbsthaltung (dtoverlay=gpio-poweroff, vom Installer eingetragen)
+amp_pin = 25                  # Verstärker-Einschaltleitung (Remote)
+light_pin = -1                # Fahrlicht -> Nachtmodus, z. B. 12
+theme = "auto"                # "auto", "day" oder "night"
+night_from = "18:30"          # nur ohne Lichtsignal
+night_to = "07:00"
+driving_lock = true           # bei Zündung an nur die Fahr-Ansicht
+resume = true                 # zuletzt gehörten Sender / Playlist nach dem Start fortsetzen
+start_volume_max = 40         # nach dem Start nie lauter als das (Prozent)
+
+# Renault-Lenkstock-Fernbedienung (3×3-Schaltmatrix). Erst ausmessen, dann einschalten!
+[car.steering]
+enabled = false
+cols = [5, 6, 26]
+rows = [22, 23, 16]
+wheel_invert = false
+
+# Lautstärke mit dem Tempo anheben – braucht einen USB-GPS-Empfänger und das Paket gpsd
+[car.speed_volume]
+enabled = false
+start_kmh = 40
+db_per_kmh = 0.1
+max_db = 8.0
+
+[voice]
+enabled = true
+wake_engine = "openwakeword"
+wake_model = "hey_jarvis"
+wake_threshold = 0.6          # im Auto etwas höher (Fahrgeräusch); am Fahrzeug einstellen
+vosk_wake_words = ["computer"]
+command_timeout = 7.0
+silence_timeout = 1.2
+
+[music_assistant]
+enabled = true
+services = ["spotify", "tidal", "ytmusic"]
+
+[bluetooth]
+enabled = true
+pair_timeout = 120
+autoconnect = true            # bekanntes Handy nach dem Start von selbst verbinden
+autoplay = false              # nach dem Verbinden gleich "Play" ans Handy schicken
+
+[network]
+updates_on_metered = false    # über den Handy-Hotspot keine automatischen Updates laden
+
+[ui]
+accent = "#5eead4"
+
+# Radiosender (brauchen Internet über den Handy-Hotspot): name, url, optional aliases
+[[radio]]
+name = "Deutschlandfunk"
+aliases = ["dlf", "deutschland funk"]
+url = "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3"
+
+[[radio]]
+name = "Deutschlandfunk Kultur"
+aliases = ["kultur", "dlf kultur"]
+url = "https://st02.sslstream.dlf.de/dlf/02/128/mp3/stream.mp3"
+
+[[radio]]
+name = "Deutschlandfunk Nova"
+aliases = ["nova"]
+url = "https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3"
+
+[[radio]]
+name = "1LIVE"
+aliases = ["eins live", "einslive", "one live"]
+url = "https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3"
+
+[[radio]]
+name = "SWR3"
+aliases = ["swr drei", "s w r drei"]
+url = "https://liveradio.swr.de/sw282p3/swr3/play.mp3"
+
+[[radio]]
+name = "Bayern 3"
+aliases = ["bayern drei"]
+url = "https://dispatcher.rndfnk.com/br/br3/live/mp3/mid"
+
+[[radio]]
+name = "FluxFM"
+aliases = ["flux", "flux fm"]
+url = "https://streams.fluxfm.de/live/mp3-320/audio/"

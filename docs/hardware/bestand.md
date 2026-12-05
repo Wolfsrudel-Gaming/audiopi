@@ -14,6 +14,13 @@ Kennzeichnung: **[Typenschild]** = abgelesen, **[prüfen]** = noch zu messen/nac
 
 ## Aktivgeräte mit Eingang
 
+| Teil | Daten | Zustand/Prüfen | Rolle (Vorschlag) |
+|---|---|---|---|
+| **actel Aktiv-Subwoofer** (Sub zu den SAT 1, Serien-Nr. 017462; Modellname **[prüfen]**, vermutlich „Cubus“) | **230 V Netz** **[Typenschild]**, Endstufe eingebaut (großer Kühlkörper), NF-Eingang Cinch L/R mit **Eingangsempfindlichkeit 0,5–16 V** (Line- bis Lautsprecherpegel), Ausgänge „Rechts/Links“ 4-mm-Buchsen für die Satelliten, Basspegel −10…0 dB, Einschaltautomatik 1/2/3/Aus **[Typenschild]** | Minus-Buchsen ohne Kappen, Satellitenkabel direkt an die Buchsen gelötet; Zustand unsicher, seit Jahren nicht in Betrieb. Offen **[prüfen]**: Chassisgröße/Impedanz, geschlossen oder Bassreflex, ob die Satelliten-Ausgänge verstärkt oder nur über eine Weiche durchgeschleift sind (AC-Messung Ein- gegen Ausgang), Gleichspannung an den Ausgängen, Gewicht | **Nicht als 230-V-Gerät ins Auto** (Wechselrichter: schwer, ineffizient, Brumm). Option: **nur Gehäuse + Chassis** ins Auto an eine 12-V-Mono-Endstufe (High-Level-Eingang an den hinteren Radio-Kanälen), Plattenverstärker ausbauen, Öffnung luftdicht verschließen. Sonst: zuhause/Studio-Reserve, Buchsen erneuern. Erst testen, dann entscheiden (Antwort vom 2026-12-05, Plan folgt bei Bedarf). |
+
+### Radios
+
+
 | Teil | Daten | Rolle (Vorschlag) |
 |---|---|---|
 | **Terris NRD 201** (Radio, Globaltronics/Aldi, 2020) | 9 V ⎓ 1 A Hohlstecker, **AUX IN** und **AUX OUT** 3,5 mm **[Typenschild]**, eingebauter Verstärker + Lautsprecher | **Billigster Multiroom-Raum:** ESP32-WROVER + PCM5102A → AUX IN (Verdrahtung `docs/multiroom` 3.2), 15–20 € Material, kein Verstärker nötig. Oder als Koffer-Monitor. Nicht fürs Auto. |
@@ -31,4 +38,5 @@ Kennzeichnung: **[Typenschild]** = abgelesen, **[prüfen]** = noch zu messen/nac
   Schritt-für-Schritt-Plan: [docs/auto/13](../auto/13-actel-sat1-hinten.md).
 - Vorn: die 10-cm-Werksplätze bleiben; ob die Werkslautsprecher taugen oder ein günstiges
   10-cm-Koax-Paar (20–35 €) hineinkommt, entscheidet eine Messung (`docs/einmessen`).
-- Sub: später, wenn gewünscht (Platz unter dem Beifahrersitz oder im Laderaum).
+- Sub: später, wenn gewünscht – Kandidat ist das Gehäuse des actel-Subwoofers mit einer 12-V-Mono-Endstufe
+  (Plattenverstärker bleibt draußen); sonst kompakter Aktiv-Sub unter dem Beifahrersitz.

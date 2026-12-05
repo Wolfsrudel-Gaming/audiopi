@@ -1,5 +1,7 @@
 # Hardware: alte Lautsprecher, Verstärker und Soundkarten wiederverwenden
 
+Der konkrete Bestand und seine Zuordnung: [bestand.md](bestand.md).
+
 Dieses Kapitel gilt für alle Einsatzarten (Raum, Auto, Koffer, Satellit). Es beantwortet:
 Was kann ich an den Pi hängen, was davon liegt vielleicht schon im Keller, und was muss ich
 beachten, damit nichts kaputtgeht?

@@ -27,6 +27,7 @@ Mikrofone), Klang per Software (CamillaDSP), Budget klein und erweiterbar. Baupl
 | 5 | 2× Lautsprecher 8 Ω, ca. 1–3 W | Phase 1 direkt am HAT |
 | 6 | Kühlkörper + Abstandshalter | Kühlung, HAT luftig montiert |
 | 7 | weitere Pi 4 und ein Pi 5 (vorhanden) | Pi 5 → Koffer (USB-Interface, Einmessen); Pi 4 → Auto, Satelliten |
+| 7a | Altgeräte-Bestand (actel SAT 1 Paar 4 Ω/60 W, Logitech-Satellit, Terris NRD 201 …) | Zuordnung in `docs/hardware/bestand.md` – Auto hat Vorrang |
 | 8 | optional: USB-Interface (z. B. gebrauchtes Behringer UMC404HD), Class-D-Module (TPA3116/TPA3255), ESP32-WROVER + PCM5102A | Mehrkanal, Passivboxen, Satelliten – siehe `docs/hardware` |
 
 ### Anschlüsse

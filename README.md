@@ -78,6 +78,30 @@ Der Soundpi spielt neue Versionen selbst ein – aber nie, während jemand ihn b
   `git config --global credential.helper store && git -C ~/soundpi pull` (Token eingeben).
 - Lokale Änderungen im Ordner `~/soundpi` blockieren das automatische Update (wird am Display angezeigt).
 
+### WLAN und Adresse im Heimnetz
+
+Am Display **System → Netz / WLAN**: „Netze suchen“, Netz antippen, **Verbinden** (Passwort über
+die Bildschirmtastatur), gespeicherte Netze vergessen oder als **getaktet** markieren
+(Handy-Hotspot: dann keine automatischen Updates). Die Karte zeigt die aktuelle Adresse und den
+Namen `http://<hostname>.local`, unter dem Soundpi vom Handy oder PC erreichbar ist.
+
+Der Installer ändert **nichts** an WLAN, Hostname oder IP: er nutzt den NetworkManager, den
+Raspberry Pi OS mitbringt, nur lesend und über `scripts/wifi.sh` (sudo, nur WLAN-Profile). Eine
+feste Adresse vergibt man am besten als **DHCP-Reservierung im Router** (FRITZ!Box: Heimnetz →
+Netzwerk → Gerät → „immer die gleiche IPv4-Adresse zuweisen“). Was der Installer am Netz
+zusätzlich einrichtet: Docker (Netzbrücke `docker0`, 172.17.0.0/16 – kollidiert nur, wenn das
+Heimnetz denselben Bereich nutzt) und Avahi (für `.local`-Namen).
+
+### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
+
+Das 64-bit-Raspberry-Pi-OS-Image startet auf Pi 4 und Pi 5 gleichermaßen; der Datenträger
+(microSD oder USB) kann umgesteckt werden. Vorher: `sudo apt full-upgrade` auf dem alten Pi
+(Kernel und Firmware aktuell), Image sichern. Danach auf dem neuen Pi `sudo ./install.sh`
+erneut ausführen (gleiche Auswahl aus `install.conf`), damit Dienste und Overlay zur Hardware
+passen. Am Pi 5 beachten: 5-V/5-A-Netzteil, sonst liefert der USB nur 600 mA (Display mit
+eigenem Netzteil versorgen); der WM8960-HAT ist am Pi 5 **ungetestet**; Fahrzeug-Dienst:
+`[car] gpio_chip = 4`.
+
 ### Einmalig: Streaming-Konten verbinden
 
 Spotify, Tidal und YouTube Music laufen über [Music Assistant](https://www.music-assistant.io/)

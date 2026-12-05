@@ -112,6 +112,7 @@ function applyState(st) {
   renderStations();
   renderBluetooth();
   renderKids();
+  renderNet();
   $("#mic").classList.toggle("muted", st.mic_muted);
   setIcon($("#mic"), st.mic_muted ? "micoff" : "mic");
   $("#mic-off-chip").classList.toggle("hidden", !st.mic_muted);
@@ -130,7 +131,7 @@ function show(v) {
   $("#view-title").textContent = TITLES[v];
   if (v === "library") loadLibrary();
   if (v === "streaming") loadStreaming();
-  if (v === "system") { loadSystem(); loadUpdate(); }
+  if (v === "system") { loadSystem(); loadUpdate(); loadNet(false); }
 }
 
 /* --- Jetzt läuft ------------------------------------------------------------------ */
@@ -474,6 +475,105 @@ function initCar() {
   $("#car-start").onclick = start;
 }
 
+
+/* --- Netz / WLAN (System) --------------------------------------------------------- */
+let netNets = null, netSaved = [], netSel = null, netBusy = false, netProblem = "", netIp = null, netHost = "soundpi";
+function netSavedFor(ssid) { return netSaved.find((x) => x.ssid === ssid || x.name === ssid) || null; }
+function netRows() {
+  const rows = (netNets || []).map((n) => ({ ...n, saved: n.saved || !!netSavedFor(n.ssid) }));
+  for (const x of netSaved) {
+    if (!rows.some((r) => r.ssid === x.ssid)) rows.push({ ssid: x.ssid || x.name, signal: null, secure: true, saved: true, active: !!x.active, away: true });
+  }
+  return rows;
+}
+async function loadNet(scan) {
+  netBusy = true; renderNet();
+  try {
+    const info = await api("/api/network");
+    netSaved = Array.isArray(info.saved) ? info.saved : [];
+    netProblem = info.ok === false ? info.message || "WLAN-Verwaltung nicht verfügbar" : "";
+    if (scan && !netProblem) {
+      const list = await api("/api/network/scan");
+      netNets = Array.isArray(list) ? list : [];
+      if (!Array.isArray(list) && list.message) netProblem = list.message;
+    }
+  } catch (e) { netProblem = e.message || "WLAN-Verwaltung nicht verfügbar"; }
+  netBusy = false;
+  renderNet();
+}
+function renderNet() {
+  const n = S && S.network;
+  const host = netHost;
+  let status = netProblem || "";
+  if (!status) {
+    if (netBusy) status = "Suche Netze …";
+    else if (!n) status = "Netzstatus unbekannt";
+    else if (!n.online) status = n.kind ? `Verbunden (${n.kind === "wifi" ? n.ssid || "WLAN" : n.kind}), aber kein Internet` : "Nicht verbunden";
+    else status = n.kind === "wifi" ? `WLAN „${n.ssid}“${n.signal ? ` · ${n.signal} %` : ""}${n.metered ? " · getaktet" : ""}`
+      : n.kind === "ethernet" ? "Kabel (LAN)" : `Verbunden (${n.kind})`;
+  }
+  setTextSafe("#net-status", status);
+  setTextSafe("#net-addr", netIp ? `Adresse ${netIp} · im Browser: http://${host}.local` : "");
+  $("#net-scan").disabled = netBusy;
+  const rows = netRows();
+  $("#net-list").innerHTML = rows.length ? rows.map((r) => {
+    const x = netSavedFor(r.ssid);
+    const info = [r.active ? "verbunden" : r.saved ? "gespeichert" : r.secure ? "gesichert" : "offen",
+      x && x.metered ? "getaktet" : "", r.away ? "nicht in Reichweite" : r.signal != null ? `${r.signal} %` : ""].filter(Boolean).join(" · ");
+    const btns = r.ssid === netSel ? `<span class="netbtns">
+        ${r.active || r.away ? "" : `<button data-net="connect">Verbinden</button>`}
+        ${x ? `<button data-net="metered">${x.metered ? "Getaktet: an" : "Getaktet: aus"}</button><button class="danger" data-net="forget">Vergessen</button>` : ""}
+      </span>` : "";
+    return `<li class="${r.active ? "active" : ""} ${r.ssid === netSel ? "sel" : ""}" data-ssid="${esc(r.ssid)}"><i></i>${esc(r.ssid)}<small>${esc(info)}</small>${btns}</li>`;
+  }).join("") : `<li class="empty">${netBusy ? "Suche …" : netNets ? "Keine Netze gefunden" : "„Netze suchen“ antippen"}</li>`;
+}
+function setTextSafe(sel, t) { const el = $(sel); if (el) el.textContent = t; }
+function infoDialog(html) { $("#info-body").innerHTML = html; $("#info").classList.remove("hidden"); }
+async function netAction(action, ssid) {
+  const row = netRows().find((r) => r.ssid === ssid);
+  if (!row) return;
+  const x = netSavedFor(row.ssid);
+  if (action === "connect") {
+    const body = { ssid: row.ssid };
+    if (!x && row.secure) {
+      const pw = await window.osk.open({ title: `Passwort für „${row.ssid}“`, value: "", password: true });
+      if (pw === null) return;
+      if (pw.length < 8) { toast("WLAN-Passwörter haben mindestens 8 Zeichen"); return; }
+      body.password = pw;
+    }
+    toast(`Verbinde mit ${row.ssid} …`);
+    const r = await api("/api/network/connect", body);
+    toast(r.message || (r.ok ? "Verbunden" : "Verbinden fehlgeschlagen"));
+    setTimeout(loadSystem, 3000);
+  } else if (action === "metered" && x) {
+    const r = await api("/api/network/metered", { name: x.name, metered: !x.metered });
+    if (r.ok === false) toast(r.message || "Ändern fehlgeschlagen");
+  } else if (action === "forget" && x) {
+    if (!(await confirmDialog(`„${row.ssid}“ vergessen?`))) return;
+    const r = await api("/api/network/forget", { name: x.name });
+    if (r.ok === false) toast(r.message || "Vergessen fehlgeschlagen"); else netSel = null;
+  }
+  await loadNet(action !== "metered");
+}
+function initNet() {
+  $("#net-scan").onclick = safe(() => loadNet(true));
+  $("#net-list").onclick = safe(async (e) => {
+    const b = e.target.closest("button[data-net]");
+    const li = e.target.closest("li[data-ssid]");
+    if (!li) return;
+    if (b) { await netAction(b.dataset.net, li.dataset.ssid); return; }
+    netSel = netSel === li.dataset.ssid ? null : li.dataset.ssid;
+    renderNet();
+  });
+  $("#net-info").onclick = () => infoDialog(`<h3>Feste Adresse im Heimnetz</h3>
+    <p>Soundpi holt sich seine Adresse per DHCP vom Router. Damit sie gleich bleibt, im Router eine
+    <b>Reservierung</b> für das Gerät „${esc(netHost)}“ anlegen (FRITZ!Box: Heimnetz → Netzwerk →
+    Gerät bearbeiten → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“).</p>
+    <p>Ohne feste Adresse erreichst du Soundpi im selben Netz unter <b>http://${esc(netHost)}.local</b>
+    (Apple, Linux, Android ab 12, Windows 10+). Falls das nicht geht: die Adresse oben in der Karte ablesen.</p>
+    <p>Ein Handy-Hotspot: Netz verbinden und „Getaktet: an“ setzen – dann lädt Soundpi dort keine Updates.</p>`);
+}
+
 /* --- Kindermodus (Elternseite) --------------------------------------------------- */
 const KIND_LABEL = { radio: "Radio", library: "Eigene Musik", streaming: "Streaming" };
 function kidsTileFor(kind, ref) {
@@ -663,6 +763,7 @@ function fmtUptime(s) { if (s == null) return "–"; const h = Math.floor(s / 36
 async function loadSystem() {
   let info;
   try { info = await api("/api/system"); } catch (e) { return; }
+  netIp = info.ip || null; if (info.hostname) netHost = info.hostname; renderNet();
   const throttled = info.throttled;
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
@@ -856,6 +957,7 @@ function init() {
   initSlider();
   initTimer();
   initSystem();
+  initNet();
   loadStations();
   loadWeather();
   setInterval(loadWeather, 15 * 60 * 1000);

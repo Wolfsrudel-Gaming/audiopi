@@ -230,6 +230,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (Snapcast + ESP32-Anleitung), Netz/USB-Musik, Doku `docs/` (hardware, koffer, einmessen,
       multiroom, auto). Getestet ohne Pi: pytest unter 3.13 und 3.11, Fake-CamillaDSP, Fake-Snapserver,
       Oberflächen 1024×600 in Chromium.
+- [x] Hauptoberfläche: Karte „Netz / WLAN“ in System (Suchen, Verbinden mit Tastatur, Vergessen,
+      Getaktet, Adresse + hostname.local, Hinweis DHCP-Reservierung); README: WLAN, Umzug Pi 4 → Pi 5
+      (2026-12-05; Demo im Browser getestet)
 - [ ] Offen auf echter Hardware (Plattform): CamillaDSP-Konfiguration vom echten Programm annehmen
       lassen, Loopback-Kette + Takt (S32_LE-Annahme des WM8960), lgpio/GPIO-Schaltungen, gpio-poweroff-
       Polung, nmcli/udev, Pi 5 im Koffer (gpiochip4, PSU_MAX_CURRENT), snapclient findet PCM `room`/`music`,

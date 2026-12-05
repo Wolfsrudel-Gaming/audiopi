@@ -178,6 +178,16 @@
             <button class="btn accent" id="car-start">🚗 Einschalten</button>
           </div>
         </div>
+        <div class="card" id="net-card">
+          <h3>Netz / WLAN</h3>
+          <p class="small" id="net-status">–</p>
+          <p class="muted small" id="net-addr"></p>
+          <ul id="net-list" class="services netlist"></ul>
+          <div class="actions">
+            <button class="btn" id="net-scan"><i data-icon="search"></i>Netze suchen</button>
+            <button class="btn" id="net-info"><i data-icon="cloud"></i>Feste Adresse …</button>
+          </div>
+        </div>
         <div class="card">
           <h3>Bluetooth</h3>
           <p class="muted small" id="bt-status">–</p>
@@ -291,6 +301,7 @@
   <div id="dim" class="dim hidden"></div>
   <div id="toast" class="toast"></div>
 
+  <script src="/ui/osk.js"></script>
   <script src="/ui/app.js"></script>
 </body>
 </html>

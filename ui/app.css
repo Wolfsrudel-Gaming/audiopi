@@ -412,3 +412,13 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 }
 .btn:disabled { opacity: .35; pointer-events: none; }
 .sheet-actions p { font-size: 15px; font-weight: 500; margin: 0 0 4px; line-height: 1.45; }
+
+/* Netz / WLAN (System) */
+.netlist li { cursor: pointer; padding: 6px 8px; border-radius: 10px; flex-wrap: wrap; }
+.netlist li.active { background: var(--panel); }
+.netlist li.sel { outline: 2px solid var(--accent); }
+.netlist li small { color: var(--muted); margin-left: 4px; }
+.netlist li .netbtns { flex-basis: 100%; display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.netlist li .netbtns button { height: 32px; padding: 0 10px; border-radius: 16px; background: var(--panel-2); font-size: 13px; font-weight: 600; }
+.netlist li .netbtns button.danger { background: var(--danger); color: #fff; }
+.netlist li.empty { color: var(--muted); cursor: default; }

@@ -83,6 +83,7 @@ das AUX-Signal ausgibt (nur für Weg B mit Radio als Quelle relevant).
 | 10 | [Fehlersuche](10-fehlersuche.md) | bei Problemen |
 | 11 | [Recht und Sicherheit](11-recht-und-sicherheit.md) | vor dem Einbau des Displays |
 | 12 | [Ausbaustufen](12-ausbaustufen.md) | später |
+| 13 | [actel SAT 1 hinten](13-actel-sat1-hinten.md) | die zwei vorhandenen Satellitenboxen als hintere Lautsprecher – geht schon mit dem Werksradio (Weg A) |
 
 Empfohlener Ablauf: 01 → 03 (messen!) → 02 (kaufen) → 04/05 auf dem Tisch → 08 Stufe 0 →
 07 → 08 Stufe 1 → 09.

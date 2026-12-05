@@ -11,7 +11,7 @@ stehen in der [README](../README.md) im Hauptordner.
 | [koffer/](koffer/README.md) | Sound-Koffer: drei Ausbaustufen, 11–21-V-Gleichspannungsschiene, Pi 5, USB-Interface, Frontplatte, Stückliste; Betrieb am Renkforce RF-ARA-300, auf Veranstaltungen, als Radio | tragbare Zentrale |
 | [einmessen/](einmessen/README.md) | Lautsprecher mit (altem) Mikrofon einmessen: Pegel, Laufzeit, Polung, Auto-EQ, Kalibrierkurven ableiten | wer Klang optimieren will |
 | [multiroom/](multiroom/README.md) + [satellite/esp32/](../satellite/esp32/README.md) | Snapcast-Multiroom: Zentrale, Pi-Satelliten, ESP32 an Aktiv-/Passivboxen (Verdrahtung, Firmware) | weitere Räume |
-| [auto/](auto/README.md) | Autoradio-Umbau Renault Kangoo (2005): Weg A (am AUX des RF-ARA-300) und Weg B (eigener Verstärker, Zündung, Selbsthaltung, Lenkradtasten), 12 Kapitel | Auto |
+| [auto/](auto/README.md) | Autoradio-Umbau Renault Kangoo (2005): Weg A (am AUX des RF-ARA-300) und Weg B (eigener Verstärker, Zündung, Selbsthaltung, Lenkradtasten, actel SAT 1 hinten), 13 Kapitel | Auto |
 
 ## Welche Oberfläche wofür
 

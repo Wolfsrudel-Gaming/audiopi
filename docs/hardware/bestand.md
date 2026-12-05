@@ -28,6 +28,7 @@ Kennzeichnung: **[Typenschild]** = abgelesen, **[prüfen]** = noch zu messen/nac
 
 - Hinten: actel SAT 1 Paar → im ersten Schritt direkt an die **hinteren Kanäle des RF-ARA-300**
   (ISO-Stecker B, Fader am Radio nach hinten), später an einen eigenen 4-Kanal-Verstärker.
+  Schritt-für-Schritt-Plan: [docs/auto/13](../auto/13-actel-sat1-hinten.md).
 - Vorn: die 10-cm-Werksplätze bleiben; ob die Werkslautsprecher taugen oder ein günstiges
   10-cm-Koax-Paar (20–35 €) hineinkommt, entscheidet eine Messung (`docs/einmessen`).
 - Sub: später, wenn gewünscht (Platz unter dem Beifahrersitz oder im Laderaum).

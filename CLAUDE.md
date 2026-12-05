@@ -127,7 +127,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   -tidal-connect/-update*.service, dropins/, tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
 │                          #   ma-setup.py/.sh, auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh
-├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (12 Kapitel)
+├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (13 Kapitel)
 ├── satellite/esp32/       # ESP32-Satellit: Firmware einrichten, Pin-Merkzettel
 └── tests/                 # pytest (Demo-Modus, nachgebaute Dienste: CamillaDSP, BlueZ, Snapserver)
 ```

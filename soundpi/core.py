@@ -20,20 +20,31 @@ from . import __version__, config
 from .assistant import Assistant, Timers
 from .audio import Mixer, Speaker, run
 from .appkeys import SOUNDPI, UI_DIR
+from .car.api import car_routes
+from .car.controller import Car
+from .dsp.api import dsp_routes
+from .dsp.manager import Dsp, DspMixer
 from .kids import Kids
 from .kids import routes as kids_routes
+from .multiroom import Multiroom, multiroom_routes
+from .measure import Measure, measure_routes
+from .net import Network, net_routes
 from .player import Player
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
 from .sources.music_assistant import MusicAssistantSource
+from .usb import Usb, usb_routes
+from .util import write_json_atomic
 
 log = logging.getLogger("soundpi")
 
-SERVICES = ["soundpi-core", "soundpi-voice", "mpd", "raspotify", "shairport-sync",
-            "soundpi-music-assistant", "soundpi-squeezelite", "soundpi-tidal-connect",
+SERVICES = ["soundpi-core", "soundpi-camilladsp", "soundpi-car", "soundpi-voice", "mpd", "raspotify",
+            "shairport-sync", "soundpi-music-assistant", "soundpi-squeezelite", "soundpi-tidal-connect",
             "bluealsa", "bluealsa-aplay"]
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
-    "restart-audio": ["mpd", "raspotify", "shairport-sync", "soundpi-squeezelite", "bluealsa-aplay"],
+    # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
+    "restart-audio": ["soundpi-camilladsp", "mpd", "raspotify", "shairport-sync", "soundpi-squeezelite",
+                      "bluealsa-aplay"],
     "restart-streaming": ["soundpi-music-assistant", "soundpi-tidal-connect"],
     "restart-voice": ["soundpi-voice"],
     "reboot": None,
@@ -51,7 +62,15 @@ class Soundpi:
         self.cfg = cfg
         self.demo = demo
         self.data_dir = Path(cfg["general"]["data_dir"])
-        self.mixer = Mixer(cfg)
+        self.profile = cfg["general"].get("profile", "home")
+        # Klangprozessor (CamillaDSP): Lautstärke läuft dann über dessen Main-Fader
+        self.dsp: Dsp | None = None
+        if cfg["dsp"].get("enabled"):
+            try:
+                self.dsp = Dsp(self)
+            except Exception as exc:          # kaputte dsp.json o. Ä. darf den Core nicht verhindern
+                log.error("Klangprozessor nicht nutzbar, Lautstärke läuft über ALSA: %s", exc)
+        self.mixer = DspMixer(cfg, self.dsp) if self.dsp else Mixer(cfg)
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -67,6 +86,13 @@ class Soundpi:
         self.timers = Timers(self)
         self.assistant = Assistant(self)
         self.kids = Kids(self)
+        self.network = Network(self)
+        self.usb = Usb(self)
+        self.multiroom = Multiroom(self)
+        # Einmessen (Sweep über den Klangprozessor, Aufnahme per arecord); ohne numpy: available=False
+        self.measure = Measure(self)
+        # Betrieb im Auto: Zündung, Fahrsperre, Lenkradtasten (GPIOs bedient der Dienst soundpi-car)
+        self.car: Car | None = Car(self) if cfg["car"].get("enabled") else None
         self.last_station: dict | None = None
         self.mic_muted = False
         # Letzte "Benutzung": Musik lief, Display berührt oder Sprachbefehl (für Auto-Update)
@@ -86,6 +112,8 @@ class Soundpi:
         self._load_state()
         self.kids.load()
         self.speaker.prepare_sounds()
+        if self.dsp:
+            await self.dsp.start()
         if not self.demo:
             # Einmal kurz über 'music' spielen, damit ALSA den Softvol-Regler anlegt
             await self.speaker.play_sound("silence.wav", self.cfg["audio"]["music_device"])
@@ -95,12 +123,26 @@ class Soundpi:
         else:
             self.voice["online"] = True
         await self.player.start()
+        await self.network.start()
+        await self.usb.start()
+        await self.multiroom.start()
+        await self.measure.start()
+        if self.car:
+            await self.car.start()
         self._busy_task = asyncio.create_task(self._busy_watch())
         log.info("Soundpi %s bereit auf http://%s:%s", __version__,
                  self.cfg["general"]["http_host"], self.cfg["general"]["http_port"])
 
     async def cleanup(self, app: web.Application) -> None:
         self._save_state()
+        if self.car:
+            await self.car.stop()
+        await self.measure.stop()
+        await self.multiroom.stop()
+        await self.usb.stop()
+        await self.network.stop()
+        if self.dsp:
+            await self.dsp.stop()
         for t in self.timers.items.values():
             t["task"].cancel()
         self.speaker.stop_alarm()
@@ -123,11 +165,10 @@ class Soundpi:
 
     def _save_state(self) -> None:
         try:
-            self.data_dir.mkdir(parents=True, exist_ok=True)
-            (self.data_dir / "state.json").write_text(json.dumps({
+            write_json_atomic(self.data_dir / "state.json", {
                 "volume": self.mixer.volume, "mic_muted": self.mic_muted,
                 "last_station": self.last_station["name"] if self.last_station else None,
-            }))
+            })
         except OSError as exc:
             log.debug("Zustand nicht gespeichert: %s", exc)
 
@@ -137,6 +178,13 @@ class Soundpi:
         return {
             "type": "state",
             "name": self.cfg["general"]["name"],
+            "profile": self.profile,
+            "dsp": self.dsp.snapshot() if self.dsp else None,
+            "car": self.car.snapshot() if self.car else None,
+            "network": self.network.snapshot(),
+            "usb": self.usb.snapshot(),
+            "multiroom": self.multiroom.snapshot(),
+            "measure": self.measure.snapshot(),
             "now": self.player.snapshot(),
             "volume": self.mixer.volume,
             "muted": self.mixer.muted,
@@ -177,6 +225,13 @@ class Soundpi:
             loop = asyncio.get_event_loop()
             self._dirty = loop.call_later(0.05, lambda: asyncio.create_task(self._broadcast()))
 
+    def broadcast(self, msg: dict) -> None:
+        """Eine Nachricht an alle WebSocket-Clients (z. B. Mess-Fortschritt) – nicht blockierend."""
+        try:
+            asyncio.get_running_loop().create_task(self._broadcast(msg))
+        except RuntimeError:
+            pass
+
     async def _broadcast(self, msg: dict | None = None) -> None:
         if msg is None:
             self._dirty = None
@@ -214,7 +269,18 @@ class Soundpi:
         if busy:
             self.mark_busy()
         return {"playing": self.is_playing(), "busy": busy,
-                "idle_for": 0.0 if busy else round(time.time() - self.last_busy, 1)}
+                "idle_for": 0.0 if busy else round(time.time() - self.last_busy, 1),
+                # Über den Handy-Hotspot (getaktet) lädt das Auto-Update nichts
+                "metered": self.network.metered, "online": self.network.online}
+
+    async def voice_ptt(self) -> dict:
+        """Zuhören ohne Weckwort auslösen (Mikrofon-Taste am Display, Lenkradtaste)."""
+        if self.mic_muted:
+            return {"ok": False, "reason": "Mikrofon stumm"}
+        if not self.voice["online"]:
+            return {"ok": False, "reason": "Sprachdienst nicht aktiv"}
+        await self._broadcast({"type": "ptt"})
+        return {"ok": True}
 
     async def set_voice(self, **fields) -> None:
         self.voice.update(fields, at=time.time())
@@ -302,9 +368,28 @@ async def body(request: web.Request) -> dict:
 
 @routes.get("/")
 async def index(request):
-    if sp(request).kids.enabled:
+    app = sp(request)
+    if app.kids.enabled:
         raise web.HTTPFound("/kids")
+    # Im Auto ist die Fahr-Ansicht die Startseite. "Alle Funktionen" (?full=1) gibt es nur,
+    # solange die Fahrsperre nicht greift.
+    if app.car and app.car.active and (app.car.driving or "full" not in request.query):
+        raise web.HTTPFound("/car")
     return web.FileResponse(UI_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@routes.get("/sound")
+async def sound_page(request):
+    """Klangseite: Equalizer, Einmessen. Während der Fahrt gesperrt."""
+    app = sp(request)
+    if app.kids.enabled:
+        raise web.HTTPFound("/kids")
+    if app.car and app.car.driving:
+        raise web.HTTPFound("/car")
+    page = UI_DIR / "sound.html"
+    if not page.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 @routes.get("/api/state")
@@ -471,13 +556,7 @@ async def voice_command(request):
 
 @routes.post("/api/voice/ptt")
 async def voice_ptt(request):
-    app = sp(request)
-    if app.mic_muted:
-        return web.json_response({"ok": False, "reason": "Mikrofon stumm"})
-    if not app.voice["online"]:
-        return web.json_response({"ok": False, "reason": "Sprachdienst nicht aktiv"})
-    await app._broadcast({"type": "ptt"})
-    return web.json_response({"ok": True})
+    return web.json_response(await sp(request).voice_ptt())
 
 
 @routes.post("/api/voice/mute")
@@ -749,6 +828,12 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app[SOUNDPI] = soundpi
     app.add_routes(routes)
     app.add_routes(kids_routes)
+    app.add_routes(dsp_routes)
+    app.add_routes(car_routes)
+    app.add_routes(net_routes)
+    app.add_routes(usb_routes)
+    app.add_routes(multiroom_routes)
+    app.add_routes(measure_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

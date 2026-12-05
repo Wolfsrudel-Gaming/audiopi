@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="de" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Soundpi Klang</title>
+  <link rel="stylesheet" href="/ui/sound.css">
+</head>
+<body>
+  <main>
+    <header class="bar">
+      <button id="back" class="hbtn" aria-label="Zurück"><i data-icon="back"></i><span>Zurück</span></button>
+      <nav id="tabs" class="tabs" aria-label="Reiter">
+        <button data-tab="sound" class="active"><i data-icon="tune"></i><span>Klang</span></button>
+        <button data-tab="speakers"><i data-icon="speaker"></i><span>Lautsprecher</span></button>
+        <button data-tab="measure"><i data-icon="mic"></i><span>Einmessen</span></button>
+        <button data-tab="input"><i data-icon="input"></i><span>Eingang</span></button>
+        <button data-tab="rooms"><i data-icon="rooms"></i><span>Räume</span></button>
+      </nav>
+      <div id="clock" class="clock">--:--</div>
+    </header>
+
+    <!-- 1 Klang -->
+    <section class="pane cols2 active" data-pane="sound">
+      <div class="col">
+        <div class="card">
+          <h3>Equalizer <small id="eq-preset-note" class="muted"></small></h3>
+          <div id="eq" class="eq"></div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="curve"></canvas>
+          <div id="dsp-chips" class="chips over"></div>
+          <div class="legend"><span><i style="background: var(--curve-l)"></i>Links</span><span><i style="background: var(--curve-r)"></i>Rechts</span></div>
+        </div>
+        <div id="signals" class="signals">
+          <button class="btn" data-signal="pink"><span>Rauschen</span></button>
+          <button class="btn" data-signal="pink_left"><span>Links</span></button>
+          <button class="btn" data-signal="pink_right"><span>Rechts</span></button>
+          <button class="btn" data-signal="sine"><span>1 kHz</span></button>
+          <button class="btn" data-signal="sweep"><span>Sweep</span></button>
+          <button class="btn" data-signal="polarity"><span>Polung</span></button>
+          <button class="btn danger" data-signal="off"><i data-icon="stop"></i><span>Stopp</span></button>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card">
+          <h3>Presets</h3>
+          <div id="presets" class="presets"></div>
+          <div class="btns">
+            <button id="preset-save" class="btn"><i data-icon="save"></i><span>Speichern</span></button>
+            <button id="preset-delete" class="btn sq danger" aria-label="Preset löschen"><i data-icon="trash"></i></button>
+            <button id="rew-import" class="btn" aria-label="REW-Filter laden"><i data-icon="file"></i><span>REW</span></button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="label">Loudness<small>Bass und Höhen bei leiser Wiedergabe anheben</small></div>
+            <button id="loudness" class="toggle" aria-label="Loudness"><span></span></button>
+          </div>
+          <div class="row wrap">
+            <div class="label">Hochpass<small>schützt kleine Lautsprecher vor Tiefbass</small></div>
+            <div id="hp-step" class="stepper"></div>
+            <div class="grow"></div>
+            <button id="highpass" class="toggle" aria-label="Hochpass"><span></span></button>
+          </div>
+          <div class="row">
+            <div class="label">Balance<small>links – rechts</small></div>
+            <div id="bal-step" class="stepper"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 Lautsprecher -->
+    <section class="pane cols2b" data-pane="speakers">
+      <div class="col">
+        <div class="card">
+          <h3>Aufbau</h3>
+          <div id="layouts" class="layouts"></div>
+          <div id="outs" class="outs"></div>
+        </div>
+        <div class="card">
+          <h3>Soundkarte</h3>
+          <button id="card-pick" class="pick wide"><span>–</span><i data-icon="down"></i></button>
+          <p id="card-note" class="note"></p>
+        </div>
+      </div>
+      <div class="col">
+        <div id="hw-unavailable" class="unavailable hidden"></div>
+        <div id="speakers-scroll" class="scroll">
+          <div class="card" id="map-card">
+            <h3>Kanalzuordnung <small class="muted">logischer Ausgang → Kanal der Karte</small></h3>
+            <div id="map"></div>
+          </div>
+          <div class="card" id="xo-card">
+            <h3>Weichen</h3>
+            <div id="xo"></div>
+          </div>
+          <div class="card">
+            <h3>Je Ausgang <small class="muted">Verzögerung · Pegel · Polung</small></h3>
+            <div id="perout"></div>
+          </div>
+          <div class="card">
+            <h3>Anlagen-Profile</h3>
+            <div id="systems" class="systems"></div>
+            <button id="system-save" class="btn wide"><i data-icon="save"></i><span>Aktuelle Anlage speichern</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 Einmessen -->
+    <section class="pane cols-m" data-pane="measure">
+      <nav id="msteps" class="steps">
+        <button data-step="mic" class="active"><b>1</b><span>Mikrofon</span></button>
+        <button data-step="run"><b>2</b><span>Messen</span></button>
+        <button data-step="fit"><b>3</b><span>Korrektur</span></button>
+        <button data-step="align"><b>4</b><span>Laufzeit · Pegel</span></button>
+        <button data-step="cal"><b>5</b><span>Kalibrieren</span></button>
+      </nav>
+      <div class="col">
+        <div id="m-unavailable" class="unavailable hidden"></div>
+        <div id="m-progress" class="progress hidden"><i></i><span></span></div>
+
+        <div class="mstep cols2b active" data-mstep="mic">
+          <div class="card">
+            <h3>Mikrofon</h3>
+            <div class="row"><div class="label">Gerät</div><button id="mic-pick" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+            <div class="row"><div class="label">Kanal</div><div id="mic-ch" class="stepper"></div></div>
+            <div class="row"><div class="label">Kurve</div><button id="cal-pick" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+            <p id="cal-note" class="note"></p>
+            <div class="btns">
+              <button id="cal-upload" class="btn"><i data-icon="file"></i><span>Datei laden</span></button>
+              <button id="cal-delete" class="btn danger"><i data-icon="trash"></i><span>Kurve löschen</span></button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Pegel</h3>
+            <div class="row"><div class="label">Messpegel<small>leise beginnen</small></div><div id="level-step" class="stepper"></div></div>
+            <div class="row"><div class="label">Lautsprecher</div><button id="check-out" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+            <button id="check" class="btn wide accent"><i data-icon="play"></i><span>Pegel prüfen</span></button>
+            <div id="ampel" class="ampel"><div class="lamp"></div><p class="muted">Spielt 2 s Rauschen und misst den Störabstand. Grün ab etwa 40 dB.</p></div>
+          </div>
+        </div>
+
+        <div class="mstep cols2b" data-mstep="run">
+          <div class="card">
+            <h3>Messung</h3>
+            <div class="row"><div class="label">Lautsprecher</div><button id="run-out" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+            <div class="row"><div class="label">Position</div><div id="pos-step" class="stepper"></div></div>
+            <div class="row"><div class="label">Mit Korrektur messen<small>Kontrollmessung mit aktiven Filtern</small></div><button id="corrected" class="toggle"><span></span></button></div>
+            <button id="run" class="btn wide accent"><i data-icon="play"></i><span>Messen</span></button>
+            <p class="note">Ruhe im Raum. Ein Durchlauf dauert etwa 5 Sekunden: kurzer Zwitscherton, dann ein gleitender Ton.</p>
+          </div>
+          <div class="col">
+            <ul id="mlist" class="list"></ul>
+            <div class="btns">
+              <button id="m-average" class="btn"><span>Mitteln</span></button>
+              <button id="m-delete" class="btn danger"><i data-icon="trash"></i><span>Löschen</span></button>
+              <button id="m-clear" class="btn danger"><span>Alle löschen</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mstep cols2b" data-mstep="fit">
+          <div class="col">
+            <ul id="flist" class="list"></ul>
+            <div class="row">
+              <div class="label">Zielkurve</div>
+              <button id="target-pick" class="pick"><span>–</span><i data-icon="down"></i></button>
+            </div>
+          </div>
+          <div class="col">
+            <div class="canvas-wrap">
+              <canvas id="mcurve"></canvas>
+              <div class="legend"><span><i style="background: var(--curve-l)"></i>Messung</span><span><i style="background: var(--curve-t)"></i>Ziel</span><span><i style="background: var(--curve-p)"></i>Vorhersage</span></div>
+            </div>
+            <p id="fit-note" class="note"></p>
+            <div class="row">
+              <button id="fit" class="btn grow"><span>Vorschlag</span></button>
+              <button id="fit-channel" class="pick"><span>Kanal</span><i data-icon="down"></i></button>
+              <button id="apply" class="btn accent grow" disabled><i data-icon="check"></i><span>Übernehmen</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mstep cols2b" data-mstep="align">
+          <div class="col">
+            <ul id="alist" class="list"></ul>
+            <p class="note">Je Lautsprecher eine Messung am Hörplatz wählen (mindestens zwei).</p>
+          </div>
+          <div class="card">
+            <h3>Laufzeit und Pegel</h3>
+            <div id="align-result" class="note">Noch kein Ergebnis.</div>
+            <div class="grow"></div>
+            <div class="btns">
+              <button id="align" class="btn"><span>Berechnen</span></button>
+              <button id="align-apply" class="btn accent" disabled><i data-icon="check"></i><span>Übernehmen</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mstep cols2b" data-mstep="cal">
+          <div class="card">
+            <h3>Eigenes Mikrofon kalibrieren</h3>
+            <p class="note">Dieselbe Box, derselbe Ort: einmal mit geliehenem Messmikrofon messen, dann mit dem eigenen. Der Unterschied wird als Korrekturkurve gespeichert.</p>
+            <div class="row"><div class="label">Messung Referenzmikro</div><button id="cal-ref" class="pick"><span>wählen</span><i data-icon="down"></i></button></div>
+            <div class="row"><div class="label">Kurve des Referenzmikros</div><button id="cal-refcal" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+            <div class="row"><div class="label">Messung eigenes Mikro</div><button id="cal-own" class="pick"><span>wählen</span><i data-icon="down"></i></button></div>
+            <button id="calibrate" class="btn wide accent"><i data-icon="check"></i><span>Kurve berechnen und speichern</span></button>
+          </div>
+          <div class="card">
+            <h3>Vorhandene Kurven</h3>
+            <ul id="callist" class="list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Eingang -->
+    <section class="pane cols2b" data-pane="input">
+      <div class="col">
+        <div class="card">
+          <h3>Quelle</h3>
+          <div id="source-seg" class="seg">
+            <button data-source="player">Wiedergabe</button>
+            <button data-source="live">Live-Eingang</button>
+          </div>
+          <p class="note">Wiedergabe: Radio, Musik, Streaming und Bluetooth laufen durch den Klangprozessor. Live-Eingang: ein Line-Eingang der Soundkarte wird direkt durchgeleitet, etwa für Mischpult oder Plattenspieler.</p>
+        </div>
+        <div class="card">
+          <h3>Latenz</h3>
+          <div class="row"><div class="label">Verzögerung Eingang → Ausgang</div><b id="latency" class="muted" style="font-size: 24px; font-variant-numeric: tabular-nums;">–</b></div>
+          <p class="note"><b>Gleiche Karte wie Ausgabe = kürzeste Latenz.</b> Bei verschiedenen Karten gleicht ein Resampler den Takt aus; das kostet ein paar Millisekunden.</p>
+        </div>
+      </div>
+      <div class="col">
+        <div id="in-unavailable" class="unavailable hidden"></div>
+        <div id="in-card" class="card">
+          <h3>Live-Eingang</h3>
+          <div class="row"><div class="label">Eingangsgerät</div><button id="in-pick" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+          <div class="row"><div class="label">Kanal links</div><div id="in-left" class="stepper"></div></div>
+          <div class="row"><div class="label">Kanal rechts</div><div id="in-right" class="stepper"></div></div>
+          <div class="row"><div class="label">Blockgröße<small>kleiner = kürzere Latenz, mehr Aussetzer-Risiko</small></div><button id="in-chunk" class="pick"><span>–</span><i data-icon="down"></i></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 Räume -->
+    <section class="pane" data-pane="rooms" style="grid-template-columns: minmax(0, 1fr);">
+      <div class="col">
+        <div id="rooms-head" class="row"><div class="label">Räume</div><span id="rooms-state" class="chip"></span></div>
+        <div id="rooms-off" class="unavailable hidden"></div>
+        <ul id="rooms" class="list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Auswahl-Liste -->
+  <div id="picker" class="sheet hidden">
+    <header class="sheet-head"><h2 id="picker-title"></h2><button id="picker-cancel" class="hbtn"><i data-icon="close"></i><span>Abbrechen</span></button></header>
+    <div id="picker-options" class="options"></div>
+  </div>
+
+  <!-- Bestätigung / Meldung -->
+  <div id="confirm" class="dialog hidden">
+    <div class="dialog-box">
+      <p id="confirm-text"></p>
+      <div id="confirm-body" class="dialog-body hidden"></div>
+      <div class="dialog-btns"><button id="confirm-no" class="btn">Abbrechen</button><button id="confirm-yes" class="btn accent">Ja</button></div>
+    </div>
+  </div>
+
+  <input id="file" type="file" accept=".txt,.cal,.frd,text/plain" class="hidden">
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/ui/osk.js"></script>
+  <script src="/ui/sound.js"></script>
+</body>
+</html>

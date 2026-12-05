@@ -3,8 +3,10 @@
 Den Ton spielt bluez-alsa (bluealsa-aplay -> ALSA "music"). Diese Quelle
 - liest Titel/Interpret/Status vom Handy (org.bluez.MediaPlayer1),
 - steuert Play/Pause/Weiter/Zurück,
-- schaltet den Kopplungsmodus ein (sichtbar + koppelbar für ein paar Minuten) und
-- beantwortet Kopplungsanfragen ohne PIN (Agent "NoInputNoOutput"), aber nur im Kopplungsmodus.
+- schaltet den Kopplungsmodus ein (sichtbar + koppelbar für ein paar Minuten),
+- beantwortet Kopplungsanfragen ohne PIN (Agent "NoInputNoOutput"), aber nur im Kopplungsmodus und
+- ruft nach dem Start die bekannten Handys von selbst an (bluetooth.autoconnect): BlueZ verbindet
+  nach einem Kaltstart nichts von allein, und im Auto startet der Pi bei jeder Fahrt kalt.
 
 Hinweis: bewusst ohne `from __future__ import annotations` – dbus-fast liest die
 D-Bus-Signaturen aus den Typ-Annotationen der Agent-Methoden.
@@ -14,7 +16,9 @@ import asyncio
 import logging
 import os
 import time
+from pathlib import Path
 
+from ..util import read_json, write_json_atomic
 from .base import Source
 
 log = logging.getLogger(__name__)
@@ -33,6 +37,7 @@ except ImportError:  # pragma: no cover - nur ohne Paket
 
 BLUEZ = "org.bluez"
 AGENT_PATH = "/soundpi/agent"
+MAX_RECENT = 8   # so viele zuletzt benutzte Geräte merken
 
 
 def _unwrap(value):
@@ -118,6 +123,26 @@ class BluetoothSource(Source):
         self._device_path: str | None = None
         self._pair_task: asyncio.Task | None = None
         self.on_info_change = lambda: None
+        # Von selbst verbinden: gekoppelte + vertraute Geräte nach dem Start anrufen
+        self.autoconnect = bool(b.get("autoconnect", True))
+        self.autoplay = bool(b.get("autoplay", False))
+        self.auto_delay = 2.0        # s nach "Bluetooth bereit" bis zum ersten Versuch
+        self.auto_fast = 12.0        # s zwischen den Runden am Anfang ...
+        self.auto_fast_for = 120.0   # ... so lange, danach
+        self.auto_slow = 60.0        # s zwischen den Runden
+        self.auto_timeout = 20.0     # s, die ein einzelner Verbindungsversuch dauern darf
+        self.autoplay_delay = 1.5    # s nach dem Verbinden bis "Play" (Handy braucht einen Moment)
+        self.autoplay_window = 20.0  # s, in denen nach dem Verbinden auf die Steuerung gewartet wird
+        self._auto_task: asyncio.Task | None = None
+        self._connected_event = asyncio.Event()
+        self._autoplay_path: str | None = None
+        self._autoplay_until = 0.0
+        # Zuletzt benutzte Geräte (Adressen, neuestes zuerst) – überlebt den Neustart
+        self._recent_file = Path(cfg["general"]["data_dir"]) / "bluetooth.json"
+        stored = read_json(self._recent_file, {})
+        recent = stored.get("recent") if isinstance(stored, dict) else None
+        self.recent: list[str] = [a for a in recent if isinstance(a, str)][:MAX_RECENT] \
+            if isinstance(recent, list) else []
 
     # -- Verbindung ------------------------------------------------------------
 
@@ -151,10 +176,15 @@ class BluetoothSource(Source):
                 self.status_text = "bereit"
                 log.info("Bluetooth bereit (%s)", self.adapter)
                 self._refresh()
+                if self.autoconnect:
+                    self._auto_task = asyncio.create_task(self._autoconnect_loop())
                 await self.bus.wait_for_disconnect()
             except Exception as exc:  # noqa: BLE001
                 self.status_text = f"nicht verfügbar ({exc})"
                 log.debug("Bluetooth: %s", exc)
+            if self._auto_task:
+                self._auto_task.cancel()
+                self._auto_task = None
             self.update(connected=False, status="stop")
             await asyncio.sleep(15)
 
@@ -254,7 +284,119 @@ class BluetoothSource(Source):
             if not fields["title"]:
                 fields["title"] = "Bluetooth-Audio" if status == "play" else ""
             self.update(**fields)
+            self._remember(dev_path, dev)
+            self._connected_event.set()
+            self._maybe_autoplay()
         self.on_info_change()
+
+    # -- Von selbst verbinden ----------------------------------------------------------
+
+    @staticmethod
+    def _address(path: str, dev: dict) -> str:
+        """Adresse des Geräts; fehlt die Eigenschaft, steckt sie im Objektpfad (…/dev_AA_BB_…)."""
+        return str(dev.get("Address") or path.rsplit("/dev_", 1)[-1].replace("_", ":"))
+
+    def _remember(self, path: str, dev: dict) -> None:
+        """Verbundenes Gerät als "zuletzt benutzt" merken (nur schreiben, wenn sich etwas ändert)."""
+        address = self._address(path, dev)
+        if self.recent[:1] == [address]:
+            return
+        self.recent = ([address] + [a for a in self.recent if a != address])[:MAX_RECENT]
+        try:
+            write_json_atomic(self._recent_file, {"recent": self.recent})
+        except OSError as exc:
+            log.warning("Bluetooth-Gerät nicht gemerkt: %s", exc)
+
+    def _candidates(self) -> list[str]:
+        """Gekoppelte + vertraute Geräte, zuletzt benutztes zuerst.
+
+        Ohne "vertraut" würde BlueZ bei jedem Dienst nach einem Agenten fragen – und der
+        eigene Agent stimmt nur im Kopplungsmodus zu.
+        """
+        found = [(p, self._address(p, d)) for p, d in self._devices()
+                 if d.get("Paired") and d.get("Trusted") and not d.get("Blocked")]
+        order = {a: n for n, a in enumerate(self.recent)}
+        found.sort(key=lambda pa: (order.get(pa[1], len(order)), pa[0]))
+        return [p for p, _ in found]
+
+    def _connected_path(self) -> str | None:
+        return next((p for p, d in self._devices() if d.get("Connected")), None)
+
+    async def _autoconnect_loop(self) -> None:
+        """Nach dem Start die bekannten Handys anrufen, bis eines verbunden ist.
+
+        Anfangs alle ~12 s, nach 2 Minuten alle 60 s. Sobald ein Gerät verbunden ist (egal,
+        wer angerufen hat), ist Schluss: Trennt jemand später bewusst, wird nicht dagegen
+        angearbeitet; kurze Funkabrisse behandelt BlueZ selbst (ReconnectAttempts).
+        """
+        try:
+            await asyncio.sleep(self.auto_delay)
+            if self._connected_path():
+                return   # war schon verbunden (z. B. Neustart nur des Dienstes): nichts anfassen
+            self._connected_event.clear()
+            started = time.monotonic()
+            while True:
+                path = self._connected_path()
+                if not path and not self.pairing_active:
+                    path = await self._autoconnect_round()
+                if path:
+                    self._arm_autoplay(path)
+                    return
+                pause = self.auto_fast if time.monotonic() - started < self.auto_fast_for \
+                    else self.auto_slow
+                try:   # früher aufwachen, wenn sich das Handy von selbst verbindet
+                    await asyncio.wait_for(self._connected_event.wait(), pause)
+                except asyncio.TimeoutError:
+                    pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Bluetooth-Autoconnect beendet: %s", exc)
+
+    async def _autoconnect_round(self) -> str | None:
+        """Alle Kandidaten einmal der Reihe nach versuchen; Pfad des verbundenen Geräts oder None."""
+        for path in self._candidates():
+            if self._connected_path() or self.pairing_active:
+                break
+            try:
+                await asyncio.wait_for(self._call(BLUEZ, path, "org.bluez.Device1", "Connect"),
+                                       self.auto_timeout)
+            except (RuntimeError, asyncio.TimeoutError) as exc:
+                # Normal, solange das Handy nicht in der Nähe ist
+                log.debug("Bluetooth-Autoconnect %s: %s", path, exc or "Zeitüberschreitung")
+                continue
+            log.info("Bluetooth: von selbst verbunden mit %s", path)
+            return path
+        return self._connected_path()
+
+    def _arm_autoplay(self, path: str) -> None:
+        if not self.autoplay:
+            return
+        self._autoplay_path = path
+        self._autoplay_until = time.monotonic() + self.autoplay_window
+        self._maybe_autoplay()
+
+    def _maybe_autoplay(self) -> None:
+        """Sobald die Steuerung (MediaPlayer1) des frisch verbundenen Handys da ist: Play."""
+        if not self._autoplay_path:
+            return
+        if time.monotonic() > self._autoplay_until:
+            self._autoplay_path = None
+            return
+        player = self.objects.get(self._player_path or "", {}).get("org.bluez.MediaPlayer1")
+        if player is None or player.get("Device") != self._autoplay_path:
+            return
+        self._autoplay_path = None
+        if player.get("Status") != "playing":
+            asyncio.create_task(self._autoplay(self._player_path))
+
+    async def _autoplay(self, player_path: str) -> None:
+        await asyncio.sleep(self.autoplay_delay)
+        try:
+            await self._call(BLUEZ, player_path, "org.bluez.MediaPlayer1", "Play")
+            log.info("Bluetooth: Wiedergabe am Handy gestartet")
+        except Exception as exc:  # noqa: BLE001
+            log.info("Bluetooth-Autoplay: %s", exc)
 
     @property
     def pairing_active(self) -> bool:
@@ -320,4 +462,12 @@ class BluetoothSource(Source):
             await self._call(BLUEZ, path, "org.bluez.Device1", "Disconnect")
 
     async def forget(self, path: str) -> None:
+        dev = self.objects.get(path, {}).get("org.bluez.Device1", {})
         await self._call(BLUEZ, self.adapter, "org.bluez.Adapter1", "RemoveDevice", "o", [path])
+        address = self._address(path, dev)
+        if address in self.recent:
+            self.recent.remove(address)
+            try:
+                write_json_atomic(self._recent_file, {"recent": self.recent})
+            except OSError as exc:
+                log.warning("Bluetooth-Geräteliste nicht gespeichert: %s", exc)

@@ -4,6 +4,14 @@ Raspberry Pi 4 + WM8960 Audio HAT + 7"-Touch-Display (1024×600) als eigenständ
 Lautsprecher: **Spotify, Tidal, YouTube Music, AirPlay, Bluetooth, Webradio, eigene Musik** –
 bedienbar per Touch und per **Sprache, komplett offline** (kein Google, keine Amazon-Cloud).
 
+Daraus ist eine **Audio-Zentrale** geworden, die sich in vier Rollen installieren lässt
+(`--profile`): **Zuhause** (`home`), **Autoradio** (`car`, Renault Kangoo mit Zündung, Fahr-Ansicht,
+Lenkradtasten), **Sound-Koffer** (`case`, tragbar, USB-Interface, Einmessen auf Veranstaltungen,
+am Autoradio-AUX) und **Satellit** (`satellite`, Multiroom-Empfänger für weitere Räume). Dazu:
+Klangprozessor (CamillaDSP) mit Equalizer, aktiven Weichen bis 8 Kanäle und Laufzeitkorrektur,
+**Einmessen** mit beliebigem Mikrofon, **Multiroom** über Snapcast (auch ESP32 an alten Boxen).
+Baupläne und Hintergründe: [docs/](docs/README.md).
+
 ![Jetzt läuft](docs/screenshots/now.png)
 
 | Streaming | Suche | Ruhebildschirm |
@@ -31,6 +39,20 @@ eigene Einstellungen bleiben). Danach einmal neu starten – fertig.
 Optionen: `--no-voice` (ohne Sprachsteuerung), `--no-kiosk` (keine Vollbild-Oberfläche),
 `--no-boot-config` (config.txt nicht anfassen), `--no-streaming` (ohne Music Assistant),
 `--no-tidal` (ohne Tidal Connect), `--no-bluetooth`, `--no-auto-update`. Entfernen: `sudo ./uninstall.sh`.
+
+Rollen und Erweiterungen:
+
+| Aufruf | Ergebnis |
+|---|---|
+| `sudo ./install.sh` | Zuhause (Standard): Lautsprecher mit Display, Sprache, Streaming |
+| `sudo ./install.sh --dsp` | zusätzlich Klangprozessor (CamillaDSP: Equalizer, Weichen, Laufzeit, Einmessen) – Seite **Klang** (`/sound`) |
+| `sudo ./install.sh --profile car` | Autoradio: Fahr-Ansicht als Startseite, Dienst `soundpi-car` (Zündung, Verstärker-Freigabe, Lenkradtasten), Klangprozessor an – [docs/auto](docs/auto/README.md) |
+| `sudo ./install.sh --profile case` | Sound-Koffer: Klangprozessor an, Soundkarte und Live-Eingang am Display wählbar, Fahr-Ansicht per Schalter – [docs/koffer](docs/koffer/README.md) |
+| `sudo ./install.sh --multiroom server` | dieser Soundpi wird Multiroom-Zentrale (Snapcast) – [docs/multiroom](docs/multiroom/README.md) |
+| `sudo ./install.sh --profile satellite --multiroom-server soundpi.local` | Empfänger in einem weiteren Raum (zweiter Pi; ESP32-Variante siehe Doku) |
+
+Die Auswahl wird in `/etc/soundpi/install.conf` gemerkt; ein erneuter Aufruf ohne Optionen ist
+ein Update mit denselben Einstellungen.
 
 ### Automatische Updates
 
@@ -165,19 +187,36 @@ abschalten – dann wird nichts aufgenommen.
 - **ALSA statt PipeWire für den HAT:** Die Dienste laufen als Systemdienste ohne Desktop-Sitzung;
   dmix/dsnoop teilen die Karte. Musik läuft über einen eigenen Software-Regler, der beim
   Zuhören abgesenkt wird – die Sprachantwort bleibt laut.
-- Alles Standarddienste (systemd, ALSA, MPD) – Snapcast und Home Assistant lassen sich später
+- **Klangprozessor** (`soundpi/dsp/`, optional): Alle Quellen spielen auf eine Loopback-Karte,
+  [CamillaDSP](https://github.com/HEnquist/camilladsp) liest sie, filtert (Equalizer, Presets,
+  Loudness, Hochpass, Weichen, Laufzeit, Polung, bis zu 24 parametrische Filter, Begrenzer) und
+  spielt auf den gewählten DAC – vom HAT bis zum 8-Kanal-USB-Interface. Die Lautstärke ist dann
+  dessen Hauptregler. Konfiguration wird aus `dsp.json` erzeugt und live nachgeladen.
+- **Einmessen** (`soundpi/measure/`): Sweep über den Klangprozessor, Aufnahme über ein beliebiges
+  Mikrofon, Frequenzgang/Laufzeit/Polung, Auto-EQ-Vorschlag, Kalibrierkurven – [docs/einmessen](docs/einmessen/README.md).
+- **Auto** (`soundpi/car/`, Profil `car`/`case`): Fahr-Ansicht `/car`, Favoriten, Tag/Nacht,
+  Fahrsperre; der Root-Dienst `soundpi-car` bedient GPIOs (Zündung, Verstärker, Lenkrad-Matrix)
+  und spricht nur über die lokale API mit dem Core.
+- **Multiroom** (`soundpi/multiroom.py`): Snapcast-Server auf der Zentrale, Empfänger auf Pis oder
+  ESP32; Räume und Lautstärken unter **Klang → Räume**.
+- Alles Standarddienste (systemd, ALSA, MPD, Snapcast) – Home Assistant lässt sich später
   ergänzen. Die API (`/api/...`) ist die Andockstelle.
 
 ### Projektstruktur
 
 ```
 install.sh / uninstall.sh   Installation, Update, Entfernen
-soundpi/                    Python-Paket (core, voice, assistant, intents, player, sources/)
-ui/                         Touch-Oberfläche (HTML/CSS/JS, ohne Build-Schritt)
-config/                     Vorlagen: asound.conf, mpd.conf, shairport-sync.conf, raspotify, soundpi.toml
-systemd/                    Dienste, tmpfiles, sudoers
-scripts/                    kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh
-tests/                      pytest (Befehlserkennung, API im Demo-Modus)
+soundpi/                    Python-Paket (core, voice, assistant, intents, player, sources/,
+                              dsp/ Klangprozessor, measure/ Einmessen, car/ Fahrzeug, multiroom, net, usb)
+ui/                         Touch-Oberfläche (HTML/CSS/JS, ohne Build-Schritt); car.* Fahr-Ansicht,
+                              sound.* Klang, kids.* Kindermodus, osk.js Bildschirmtastatur
+config/                     Vorlagen: asound*.conf (mit/ohne DSP, Multiroom), mpd, shairport-sync,
+                              raspotify, snapserver, soundpi*.toml, mics/ Mikrofon-Kurven
+systemd/                    Dienste (core, voice, camilladsp, car, update), tmpfiles, sudoers
+scripts/                    kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, wifi.sh, usb-music.sh, auto-update.sh
+docs/                       Baupläne: hardware, koffer, einmessen, multiroom, auto
+satellite/esp32/            ESP32-Satellit (Snapclient-Firmware einrichten)
+tests/                      pytest (ohne Pi: Demo-Modus, nachgebaute Dienste)
 ```
 
 ## Entwickeln am PC
@@ -219,3 +258,6 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
   („Wer war Goethe?“) gehen nicht – das ist ein Kandidat für Phase 3 mit Home Assistant.
 - Das kleine Vosk-Modell versteht deutliche Sprache aus 1–3 m gut; bei Musik in voller Lautstärke
   wird es schwerer (die Musik wird beim Zuhören abgesenkt).
+- **Noch nicht auf echter Hardware gelaufen:** Klangprozessor (CamillaDSP auf dem Pi), Fahrzeug-GPIOs,
+  Einmessen mit echtem Mikrofon, Multiroom-Kette, Pi 5 im Koffer. Alles ist gegen nachgebaute Dienste
+  getestet; die offenen Prüfpunkte stehen in der CLAUDE.md unter „Stand“ und am Ende der Doku-Kapitel.

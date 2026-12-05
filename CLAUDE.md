@@ -9,6 +9,13 @@ Ein kompakter smarter Lautsprecher mit Touch-Display: Musik streamen (Spotify Co
 und per Touch steuern. Die Mikrofone sind schon an Bord und kommen später dran. Alles wird so
 aufgebaut, dass es sich ohne Umbau auf Multiroom (Snapcast) und Home Assistant erweitern lässt.
 
+Seit Dezember 2026 ist das Projekt eine **Audio-Plattform** mit dem Pi als Zentrale, vier
+Installer-Profile (`home`, `car`, `case`, `satellite`): Lautsprecher zuhause, Autoradio im Renault
+Kangoo (2005) am vorhandenen Renkforce RF-ARA-300 oder mit eigenem Verstärker, tragbarer
+Sound-Koffer (Pi 5, USB-Interface, Einmessen auf Veranstaltungen) und Multiroom-Satelliten
+(alte Pis oder ESP32 an alten Boxen). Leitlinie: alte Hardware weiterverwenden (Boxen, Verstärker,
+Mikrofone), Klang per Software (CamillaDSP), Budget klein und erweiterbar. Baupläne in `docs/`.
+
 ## Hardware
 
 | Pos. | Teil | Aufgabe |
@@ -19,6 +26,8 @@ aufgebaut, dass es sich ohne Umbau auf Multiroom (Snapcast) und Home Assistant e
 | 4 | Netzteil 5,1 V / 3 A+ (USB-C) | Versorgt Pi, HAT und Display |
 | 5 | 2× Lautsprecher 8 Ω, ca. 1–3 W | Phase 1 direkt am HAT |
 | 6 | Kühlkörper + Abstandshalter | Kühlung, HAT luftig montiert |
+| 7 | weitere Pi 4 und ein Pi 5 (vorhanden) | Pi 5 → Koffer (USB-Interface, Einmessen); Pi 4 → Auto, Satelliten |
+| 8 | optional: USB-Interface (z. B. gebrauchtes Behringer UMC404HD), Class-D-Module (TPA3116/TPA3255), ESP32-WROVER + PCM5102A | Mehrkanal, Passivboxen, Satelliten – siehe `docs/hardware` |
 
 ### Anschlüsse
 
@@ -62,6 +71,10 @@ Bevor zusätzliche GPIO-Hardware dazukommt, muss sie gegen diese Pins geprüft w
 | Streaming | `raspotify` (Spotify Connect), `shairport-sync` (AirPlay) |
 | Oberfläche | Browser im Kiosk-Modus, Vollbild 1024×600 |
 | Autostart | systemd-Dienste + Kiosk beim Boot |
+| Klangprozessor (optional, `--dsp`, in `car`/`case` an) | CamillaDSP 4.1.3 hinter einer Loopback-Karte (`snd-aloop`), Konfiguration aus `soundpi/dsp` |
+| Fahrzeug (`car`) | Root-Dienst `soundpi-car` (lgpio): Zündung, Verstärker-Freigabe, Lenkrad-Matrix, Nachlauf |
+| Einmessen | `soundpi/measure` (numpy): Sweep → Impulsantwort → Auto-EQ, Mikrofon-Kurven in `config/mics` |
+| Multiroom | Snapcast aus den Distributionspaketen (`snapserver`/`snapclient`), ESP32 mit CarlosDerSeher/snapclient |
 
 ## Aufgaben Phase 1
 
@@ -100,14 +113,22 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 ├── install.sh             # Installer/Updater (fragt vor Systemänderungen, legt .bak an)
 ├── uninstall.sh
 ├── soundpi/               # Python: core (API+UI-Server), voice (Weckwort+STT), assistant,
-│                          #   intents (deutsche Befehle), player, sources/ (mpd, airplay, spotify)
-├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* = Kindermodus
-├── config/                # Vorlagen: asound.conf, mpd.conf, shairport-sync.conf, raspotify, soundpi.toml
-├── systemd/               # soundpi-core/-voice/-squeezelite/-music-assistant/-tidal-connect.service,
-│                          #   dropins/ (bluealsa), tmpfiles, sudoers
+│                          #   intents (deutsche Befehle), player, sources/ (mpd, airplay, spotify, bluetooth),
+│                          #   dsp/ (CamillaDSP: model, build, manager, api, devices, rew),
+│                          #   measure/ (sweep, calibration, eqfit, store, session, api),
+│                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
+│                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik)
+├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
+│                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur
+├── config/                # Vorlagen: asound*.conf (4 Varianten: DSP × Multiroom), mpd.conf,
+│                          #   shairport-sync.conf, raspotify, snapserver.conf, soundpi*.toml, mics/
+├── systemd/               # soundpi-core/-voice/-camilladsp/-car/-squeezelite/-music-assistant/
+│                          #   -tidal-connect/-update*.service, dropins/, tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
-│                          #   ma-setup.py/.sh (Music-Assistant-Token), auto-update.sh
-└── tests/                 # pytest
+│                          #   ma-setup.py/.sh, auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh
+├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (12 Kapitel)
+├── satellite/esp32/       # ESP32-Satellit: Firmware einrichten, Pin-Merkzettel
+└── tests/                 # pytest (Demo-Modus, nachgebaute Dienste: CamillaDSP, BlueZ, Snapserver)
 ```
 
 Auf dem Pi installiert: Programm `/opt/soundpi`, Einstellungen `/etc/soundpi/config.toml`,
@@ -146,6 +167,33 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   aus `/etc/soundpi/install.conf`, keine Boot-Dateien, kein Reboot, keine neuen Paketquellen).
   Core antwortet nicht → Rückfall auf vorigen Commit, `bad_commit` in `/var/lib/soundpi/update.json`.
   Version für das Display in `/opt/soundpi/VERSION.json`.
+- **Profile:** `general.profile` in config.toml (`home|car|case|satellite`), Vorgaben in
+  `soundpi/config.py` PROFILES; der Installer merkt sich Auswahl in `/etc/soundpi/install.conf`.
+  `case` = Koffer: DSP an, `[car] enabled + manual` (Fahr-Ansicht per Schalter, keine GPIO-Pins).
+- **Klangprozessor:** CamillaDSP 4.1.3 (aarch64-Binary, `/usr/local/bin/camilladsp`, Dienst
+  `soundpi-camilladsp` als User soundpi, Websocket 127.0.0.1:1234). Alle Quellen → dmix 48 kHz
+  S32_LE → `hw:Loopback,0,0`; CamillaDSP liest `hw:Loopback,1,0`, spielt auf den DAC aus
+  `dsp.json → hw` (HAT, USB-DAC, Mehrkanal-Interface). Master-Lautstärke = Main-Fader (`DspMixer`),
+  Ducking weiter per Softvol. Pipeline-Struktur fest (Parameter-Updates statt Neuaufbau),
+  Konfiguration = JSON (gültiges YAML) in `/var/lib/soundpi/camilladsp.yml`, erst nach statischer
+  Schema-Prüfung (`soundpi/dsp/schema.py`, aus dem Rust-Quelltext abgeleitet) geschrieben.
+  Layouts stereo … three_way (bis 8 Kanäle), Weichen LR/BW, Hochtöner-Hochpass nie abschaltbar.
+  **CamillaDSP ist hier nie gelaufen** – nur statisch geprüft.
+- **Fahrzeug:** GPIOs bedient ausschließlich der Root-Dienst `soundpi-car` (lgpio, `gpio_chip`
+  0 auf Pi 4 / 4 auf Pi 5), meldet Ereignisse an `POST /api/car/event` (nur localhost) und holt
+  Ausgänge (`amp`, `extend`) von `GET /api/car/outputs`; letzte gute Konfiguration in
+  `/var/lib/soundpi-car`. Zündung aus → Nachlauf → `poweroff`; Selbsthaltung über
+  `gpio-poweroff` (Polung am Tisch prüfen). Fahrsperre: nur `/car`, Entsperren im Stand.
+  Im Kangoo bleibt das RF-ARA-300: Weg A = Soundpi/Koffer am AUX, Weg B = eigener Verstärker.
+- **Einmessen:** ESS-Sweep mit Zeitreferenz-Chirps (relative Laufzeit trotz getrennter Takte),
+  Farina-Entfaltung, frequenzabhängiges Fenster, 1/24-Oktav-Raster; Mikrofon-Kurven im
+  REW-Format (`trust` measured/generic/none, gültiger Bereich begrenzt den Auto-EQ);
+  Auto-EQ senkt Überhöhungen, füllt keine Einbrüche. Läuft über `Dsp.measure_begin/measure_end`.
+- **Multiroom:** Snapcast aus den Paketen (Bookworm 0.26, Trixie 0.31). Zentrale: `music` →
+  dmix `soundpi_send` → Loopback-Substream → snapserver (FLAC 48k/16, 600 ms) → lokaler
+  snapclient → `room`. `voice` bleibt lokal/unverzögert. Rolle statisch über den Installer
+  (`--multiroom server|client|off`), Steuerung per JSON-RPC :1780 (`soundpi/multiroom.py`).
+  ESP32: WROVER + PCM5102A (BCLK 26, LRCK 25, DATA 22), MA-eigenes Snapcast nicht einschalten.
 - **Erweiterbarkeit:** Alles über die HTTP/WebSocket-API von soundpi-core (`/api/...`, `/ws`) –
   Andockpunkt für Home Assistant (Phase 3) und Fernbedienung (Phase 4).
 
@@ -174,3 +222,14 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [ ] Offen auf echter Hardware: Tidal Connect (armhf-Image, nicht ausführbar getestet),
       bluez-alsa + Kopplung mit echtem Android-Handy, Spotify/Tidal/YT-Music-Konten in MA,
       RAM/CPU mit Music Assistant auf dem Pi 4
+- [ ] Offen: Touch des Elecrow-Displays funktioniert nicht (Diagnose-Schritte genannt, Rückmeldung fehlt)
+- [x] Plattform-Umbau (2026-12-05): Profile home/car/case/satellite, Klangprozessor (CamillaDSP,
+      Layouts bis 8 Kanäle, Weichen, Soundkarten-Wahl, Live-Eingang, Anlagen-Profile), Fahrzeug-
+      Dienst + Fahr-Ansicht `/car` + Bildschirmtastatur, Einmessen (`soundpi/measure`), Multiroom
+      (Snapcast + ESP32-Anleitung), Netz/USB-Musik, Doku `docs/` (hardware, koffer, einmessen,
+      multiroom, auto). Getestet ohne Pi: pytest unter 3.13 und 3.11, Fake-CamillaDSP, Fake-Snapserver,
+      Oberflächen 1024×600 in Chromium.
+- [ ] Offen auf echter Hardware (Plattform): CamillaDSP-Konfiguration vom echten Programm annehmen
+      lassen, Loopback-Kette + Takt (S32_LE-Annahme des WM8960), lgpio/GPIO-Schaltungen, gpio-poweroff-
+      Polung, nmcli/udev, Pi 5 im Koffer (gpiochip4, PSU_MAX_CURRENT), snapclient findet PCM `room`/`music`,
+      Messung durch die Loopback-Kette mit echtem Mikrofon, RF-ARA-300 AUX-Stecker/Pegel/EQ-Durchlauf

@@ -1,0 +1,34 @@
+[Unit]
+Description=Soundpi Car (Zündung, Herunterfahren, Verstärker-Freigabe, Lenkstock-Tasten)
+# Eigener kleiner Dienst mit dem System-Python (nur Standardbibliothek + python3-lgpio), nicht im
+# venv. Er läuft als root, weil er die GPIOs bedient und den Pi herunterfährt – deshalb braucht er
+# keine sudo-Regeln. Bewusst nur "After", nicht "Requires": Der Pi soll auch dann sauber
+# herunterfahren, wenn soundpi-core hängt oder gar nicht läuft.
+# "After" gilt beim Herunterfahren umgekehrt: dieser Dienst endet ZUERST und schaltet den
+# Verstärker ab, bevor soundpi-core und CamillaDSP das Ausgabegerät schließen (sonst knackt es).
+After=soundpi-core.service soundpi-camilladsp.service
+
+[Service]
+Type=simple
+User=root
+# lgpio legt beim Laden eine Hilfsdatei (.lgd-nfy*) im Arbeitsverzeichnis an
+RuntimeDirectory=soundpi-car
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/soundpi-car
+# /var/lib/soundpi-car (root): zuletzt gültige [car]-Einstellung. Ist config.toml nach einem
+# Tippfehler unlesbar, arbeitet der Dienst damit weiter – sonst führe der Pi nie herunter.
+StateDirectory=soundpi-car
+StateDirectoryMode=0700
+Environment=PYTHONPATH=/opt/soundpi
+Environment=SOUNDPI_CONFIG=/etc/soundpi/config.toml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m soundpi.car.daemon
+# Beim Stoppen (SIGTERM) schaltet der Dienst zuerst den Verstärker ab
+TimeoutStopSec=5
+Restart=always
+RestartSec=3
+# Code 1 = python3-lgpio fehlt: ein Neustart hilft nicht, erst das Paket installieren
+RestartPreventExitStatus=1
+
+[Install]
+WantedBy=multi-user.target

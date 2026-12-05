@@ -8,6 +8,8 @@
 #    - soundpi-update-now.service  "Jetzt nach Updates suchen" am Display (Option --now).
 #
 #  Ablauf: git ls-remote -> nichts Neues? fertig.
+#          -> getaktete Verbindung (Handy-Hotspot im Auto)? warten (außer --now oder
+#             [network] updates_on_metered = true in /etc/soundpi/config.toml)
 #          -> lief in den letzten 5 Min. Musik oder wurde das Display bedient? warten (außer --now)
 #          -> git fetch + merge --ff-only -> install.sh --update -> Core antwortet? fertig.
 #          Sonst: zurück auf die vorige Version, erneut installieren, Fehler melden.
@@ -20,8 +22,21 @@ STATUS="${SOUNDPI_UPDATE_STATUS:-/var/lib/soundpi/update.json}"
 CORE_URL="${SOUNDPI_URL:-http://127.0.0.1:8080}"
 LOCK="${SOUNDPI_UPDATE_LOCK:-/run/soundpi-update.lock}"
 IDLE_SECONDS="${SOUNDPI_IDLE_SECONDS:-300}"   # so lange keine Musik/Bedienung vor einem Update
+CONFIG="${SOUNDPI_CONFIG:-/etc/soundpi/config.toml}"
 NOW=0
 [ "${1:-}" = "--now" ] && NOW=1
+
+# Steht in der Konfiguration  [network] updates_on_metered = true ?  (fehlt die Datei: nein)
+updates_on_metered() {
+  [ -r "$CONFIG" ] || return 1
+  awk '
+    /^[ \t]*\[/ { sec = $0; sub(/#.*/, "", sec); gsub(/[ \t]/, "", sec); next }
+    sec == "[network]" && /^[ \t]*updates_on_metered[ \t]*=/ {
+      v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v)
+      found = (v == "true")
+    }
+    END { exit found ? 0 : 1 }' "$CONFIG" 2>/dev/null
+}
 
 status() {  # status <ergebnis> <meldung> [commit]
   python3 - "$STATUS" "$1" "$2" "${3:-}" <<'PY'
@@ -79,10 +94,19 @@ if [ "$NEW" = "$BAD" ] && [ "$NOW" = 0 ]; then
   status failed "Version $SHORT ließ sich nicht installieren – warte auf eine neuere" "$NEW"
   exit 0
 fi
-# 2) Nur einspielen, wenn gerade niemand Musik hört oder das Display bedient
+# 2) Nur einspielen, wenn gerade niemand Musik hört oder das Display bedient –
+#    und nicht über eine getaktete Verbindung (das Datenvolumen des Handys gehört der Musik).
+#    Antwortet der Core nicht oder kennt er "metered" nicht, gilt: nicht getaktet.
 if [ "$NOW" = 0 ]; then
-  IDLE="$(curl -fs -m 5 "$CORE_URL/api/idle" | python3 -c \
-    'import json,sys; print(int(json.load(sys.stdin).get("idle_for", 0)))' 2>/dev/null || echo unknown)"
+  IDLE=unknown; METERED=0
+  read -r IDLE METERED < <(curl -fs -m 5 "$CORE_URL/api/idle" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(int(d.get("idle_for", 0)), 1 if d.get("metered") is True else 0)' 2>/dev/null || echo "unknown 0") || true
+  if [ "$METERED" = 1 ] && ! updates_on_metered; then
+    status waiting "Neue Version $SHORT bereit – getaktete Verbindung (Handy-Hotspot): wird erst im WLAN zu Hause eingespielt, oder am Display mit: Jetzt nach Updates suchen" "$OLD"
+    exit 0
+  fi
   if [ "$IDLE" != unknown ] && [ "$IDLE" -lt "$IDLE_SECONDS" ]; then
     status waiting "Neue Version $SHORT bereit – wird eingespielt, sobald $((IDLE_SECONDS / 60)) Minuten keine Musik lief und niemand das Display bedient hat" "$OLD"
     exit 0

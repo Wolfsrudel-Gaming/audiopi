@@ -1,0 +1,33 @@
+* Soundpi Mikrofon-Kalibrierung
+* label: WM8960-HAT Mikrofone (MEMS, grob)
+* trust: generic
+* f_min: 50
+* f_max: 10000
+*
+* GROBE NÄHERUNG für die beiden MEMS-/Elektret-Mikrofone auf dem WM8960 Audio HAT.
+* Nicht an diesem HAT gemessen; typischer Verlauf kleiner MEMS-Kapseln: flach von etwa
+* 100 Hz bis 10 kHz, darunter sanfter Abfall (Kapsel-Hochpass), darüber Anstieg durch die
+* Helmholtz-Resonanz der Schallöffnung (Maximum um 15–18 kHz). Dazu kommt beim HAT der
+* Einbau auf der Platine (Reflexionen am Pi und Gehäuse), der hier nicht enthalten ist.
+* Gültig 50 Hz … 10 kHz.
+* Frequenz (Hz)  Abweichung (dB)
+20	-6.0
+30	-3.5
+40	-2.2
+50	-1.5
+70	-0.8
+100	-0.4
+150	-0.2
+200	-0.1
+500	0.0
+1000	0.0
+2000	0.0
+4000	0.1
+6000	0.3
+8000	0.6
+10000	1.2
+12000	2.5
+14000	4.5
+16000	6.5
+18000	7.0
+20000	5.0

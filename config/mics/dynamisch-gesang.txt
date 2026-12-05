@@ -1,0 +1,39 @@
+* Soundpi Mikrofon-Kalibrierung
+* label: Dynamisches Gesangsmikro, Niere (typisch, grob)
+* trust: generic
+* f_min: 80
+* f_max: 8000
+*
+* GROBE NÄHERUNG für dynamische Gesangsmikrofone mit Nierencharakteristik (SM58-Klasse).
+* Kein Messwert eines bestimmten Modells. Verlauf: Bassabfall unter 150 Hz (Niere ohne
+* Nahbesprechung, Messabstand ≥ 40 cm), Präsenzanhebung +3…5 dB zwischen 3 und 6 kHz,
+* Abfall über 12 kHz. Der Abfall im Bass hängt stark vom Abstand ab (Nahbesprechungseffekt),
+* deshalb ist die Kurve dort nur ein Anhalt. Werte = Empfindlichkeit gegenüber 1 kHz;
+* die Auswertung zieht sie ab. Gültig 80 Hz … 8 kHz.
+* Frequenz (Hz)  Abweichung (dB)
+20	-18.0
+30	-14.0
+40	-11.0
+50	-9.0
+70	-6.5
+100	-4.5
+150	-2.5
+200	-1.5
+300	-0.7
+500	-0.2
+1000	0.0
+1500	0.3
+2000	0.8
+2500	1.8
+3000	3.0
+4000	4.0
+5000	4.8
+6000	4.5
+7000	3.5
+8000	2.5
+10000	1.0
+12000	0.0
+14000	-3.0
+16000	-6.0
+18000	-9.0
+20000	-12.0

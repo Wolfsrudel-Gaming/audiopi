@@ -98,6 +98,8 @@ function connect() {
 
 function applyState(st) {
   if (st.kids && st.kids.enabled) { location.href = "/kids"; return; }
+  if (st.car && st.car.driving) { location.replace("/car"); return; }   // Fahrsperre: nur die Fahr-Ansicht
+  renderCarChips(st);
   const prev = S;
   S = st;
   clockOffset = st.server_time - Date.now() / 1000;
@@ -457,6 +459,19 @@ function initBluetooth() {
     if (b.dataset.bt === "forget" && !(await confirmDialog("Gerät entfernen?"))) return;
     await api(`/api/bluetooth/${b.dataset.bt}`, { path: b.dataset.path });
   }));
+}
+
+/* --- Fahr-Ansicht (Handbetrieb im Koffer) und Klangseite ------------------------- */
+function renderCarChips(st) {
+  const manual = !!(st.car && st.car.manual);
+  $("#car-on").classList.toggle("hidden", !manual);
+  $("#car-card").classList.toggle("hidden", !manual);
+  $("#sound-chip").classList.toggle("hidden", !st.dsp);
+}
+function initCar() {
+  const start = safe(async () => { await api("/api/car/mode", { active: true }); location.href = "/car"; });
+  $("#car-on").onclick = start;
+  $("#car-start").onclick = start;
 }
 
 /* --- Kindermodus (Elternseite) --------------------------------------------------- */
@@ -834,6 +849,7 @@ function init() {
   $("#info-ok").onclick = () => $("#info").classList.add("hidden");
   initStreaming();
   initKids();
+  initCar();
   initUpdate();
   initKeyboard();
   initBluetooth();

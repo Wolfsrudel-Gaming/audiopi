@@ -7,10 +7,14 @@ Cmnd_Alias SOUNDPI_RESTART = \
   /usr/bin/systemctl restart soundpi-squeezelite, \
   /usr/bin/systemctl restart soundpi-music-assistant, \
   /usr/bin/systemctl restart soundpi-tidal-connect, \
-  /usr/bin/systemctl restart bluealsa-aplay
+  /usr/bin/systemctl restart bluealsa-aplay, \
+  /usr/bin/systemctl restart soundpi-camilladsp
 Cmnd_Alias SOUNDPI_UPDATE = \
   /usr/bin/systemctl start --no-block soundpi-update-now.service, \
   /usr/bin/systemctl start --no-block soundpi-update.service, \
   /usr/bin/systemctl enable --now soundpi-update.timer soundpi-update-listen.service, \
   /usr/bin/systemctl disable --now soundpi-update.timer soundpi-update-listen.service
-soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, SOUNDPI_UPDATE, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+# WLAN am Display einrichten: Das Skript prüft seine Argumente selbst (Netznamen sind Freitext).
+# Kein SETENV – sonst ließe sich über Umgebungsvariablen ein anderes Programm als root starten.
+Cmnd_Alias SOUNDPI_WIFI = /opt/soundpi/scripts/wifi.sh
+soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, SOUNDPI_UPDATE, SOUNDPI_WIFI, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

@@ -1,0 +1,12 @@
+* Soundpi Mikrofon-Kalibrierung
+* label: Keine Korrektur (flach)
+* trust: none
+* f_min: 20
+* f_max: 20000
+*
+* Platzhalter für ein Mikrofon ohne bekannten Frequenzgang: Die Messung wird so genommen, wie
+* sie ist. Pegel, Laufzeit, Polung und der Vergleich von Lautsprechern untereinander stimmen
+* damit; absolute Klangurteile über den ganzen Bereich nur grob.
+* Frequenz (Hz)  Abweichung (dB)
+20	0.0
+20000	0.0

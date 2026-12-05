@@ -1,13 +1,25 @@
 #!/bin/bash
 # =============================================================================
-#  Soundpi – Installer für Raspberry Pi 4 + WM8960 Audio HAT + 7" Touch-Display
+#  Soundpi – Installer für Raspberry Pi 4/5 (WM8960 Audio HAT oder USB-Soundkarte, 7" Touch-Display)
 #
 #  Aufruf (im Projektordner, als normaler Benutzer mit sudo):
 #      sudo ./install.sh              # fragt vor jeder Systemänderung nach
 #      sudo ./install.sh --yes        # alles ohne Rückfrage
 #
+#      sudo ./install.sh --profile car        # fest im Auto (Klangprozessor, Zündung, Fahr-Ansicht)
+#      sudo ./install.sh --profile case       # Sound-Koffer (Klangprozessor, Soundkarte wählbar, Live-Eingang)
+#      sudo ./install.sh --multiroom server   # Zentrale: Musik synchron in weitere Räume
+#      sudo ./install.sh --profile satellite --multiroom-server soundpi.local   # Empfänger-Pi
+#
 #  Optionen:
 #      -y, --yes          alle Fragen mit "ja" beantworten
+#      --profile NAME     home (Lautsprecher im Zimmer, Standard), car (fest im Auto, docs/auto/),
+#                         case (Sound-Koffer, docs/koffer/), satellite (Empfänger in einem weiteren
+#                         Raum, docs/multiroom/). Bleibt bei späteren Aufrufen erhalten.
+#      --dsp / --no-dsp   Klangprozessor CamillaDSP (Equalizer, Weichen, Einmessen …) an/aus.
+#                         Standard: an in den Profilen car und case, sonst aus.
+#      --multiroom ROLLE  off (Standard), server (Zentrale) oder client (Empfänger) – Snapcast
+#      --multiroom-server NAME   Name/IP der Zentrale für Empfänger (leer = automatisch finden)
 #      --no-voice         ohne Sprachsteuerung (kein Vosk/Piper/openWakeWord)
 #      --no-kiosk         keine Vollbild-Oberfläche beim Booten
 #      --no-boot-config   /boot/firmware/config.txt nicht anfassen
@@ -38,6 +50,12 @@ PIPER_VOICE="de_DE-thorsten-medium"
 
 YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${SUDO_USER:-}"
 UPDATE=0; AUTO_UPDATE=1
+PROFILE=""; DSP=""          # leer = aus der letzten Installation übernehmen bzw. Standard
+MULTIROOM=""; MR_SERVER=""
+# CamillaDSP: feste Version + Prüfsumme des Archivs (github.com/HEnquist/camilladsp, GPL-3/MPL-2)
+CDSP_VERSION="4.1.3"
+CDSP_URL="https://github.com/HEnquist/camilladsp/releases/download/v${CDSP_VERSION}/camilladsp-linux-aarch64.tar.gz"
+CDSP_SHA256="d9a17092923ebfe5d20a770c6b6a7eb2268f9700f999bf604b9db09f518aca5a"
 TIDAL_REPO="https://github.com/GioF71/tidal-connect.git"
 TIDAL_COMMIT="05ea5d780df4496f1f071278cf967cff44a4cc9e"   # geprüfter Stand (2026-03-31)
 REBOOT_NEEDED=0
@@ -52,8 +70,9 @@ ok()   { echo "    ${G}✓${N} $*"; RESULTS+=("${G}✓${N} $*"); }
 warn() { echo "    ${Y}!${N} $*"; RESULTS+=("${Y}!${N} $*"); }
 fail() { echo "${R}✗ $*${N}" >&2; exit 1; }
 
-confirm() {  # confirm "Frage" [j|n]
+confirm() {  # confirm "Frage" [j|n] [vorsichtig]  – "vorsichtig": bei --yes gilt die Vorgabe
   local q="$1" def="${2:-j}" ans
+  if [ "$YES" = 1 ] && [ "${3:-}" = vorsichtig ]; then [ "$def" = j ]; return; fi
   if [ "$YES" = 1 ]; then return 0; fi
   local hint="[J/n]"; [ "$def" = n ] && hint="[j/N]"
   read -r -p "    ${B}? ${q} ${hint}${N} " ans </dev/tty || ans=""
@@ -87,13 +106,23 @@ while [ $# -gt 0 ]; do
     --no-auto-update) AUTO_UPDATE=0 ;;
     --update) UPDATE=1; YES=1; BOOTCFG=0 ;;
     --user) TARGET_USER="$2"; shift ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    --profile) PROFILE="${2:-}"; shift ;;
+    --dsp) DSP=1 ;;
+    --no-dsp) DSP=0 ;;
+    --multiroom) MULTIROOM="${2:-}"; shift ;;
+    --multiroom-server) MR_SERVER="${2:-}"; MR_SERVER_SET=1; shift ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     *) fail "Unbekannte Option: $1 (siehe --help)" ;;
   esac
   shift
 done
 
 [ "$(id -u)" = 0 ] || fail "Bitte mit sudo starten:  sudo ./install.sh"
+PROFILE_CLI="$PROFILE"; DSP_CLI="$DSP"; MULTIROOM_CLI="$MULTIROOM"; MR_SERVER_CLI="$MR_SERVER"
+saved() {  # Wert aus der letzten Installation, z. B. saved PROFILE
+  [ -f "$ETC/install.conf" ] || return 0
+  sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ETC/install.conf" | tail -n 1
+}
 FIRST_INSTALL=1
 if [ -f "$ETC/install.conf" ]; then
   FIRST_INSTALL=0
@@ -104,6 +133,27 @@ if [ -f "$ETC/install.conf" ]; then
   fi
 fi
 [ "$UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ] && fail "--update geht erst nach einer normalen Installation (sudo ./install.sh)"
+# Profil und Klangprozessor: Kommandozeile > letzte Installation > Standard
+SAVED_PROFILE="$(saved PROFILE)"
+PROFILE="${PROFILE_CLI:-${SAVED_PROFILE:-home}}"
+case "$PROFILE" in home|car|case|satellite) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case oder satellite)" ;; esac
+SAVED_DSP="$(saved DSP)"
+if [ -n "$DSP_CLI" ]; then DSP="$DSP_CLI"
+elif [ -n "$SAVED_DSP" ] && [ "$PROFILE" = "${SAVED_PROFILE:-home}" ]; then DSP="$SAVED_DSP"
+elif [ "$PROFILE" = car ] || [ "$PROFILE" = case ]; then DSP=1
+else DSP=0; fi
+# Multiroom: Kommandozeile > letzte Installation > Standard des Profils
+SAVED_MULTIROOM="$(saved MULTIROOM)"
+if [ -n "$MULTIROOM_CLI" ]; then MULTIROOM="$MULTIROOM_CLI"
+elif [ "${MR_SERVER_SET:-0}" = 1 ]; then MULTIROOM=client
+elif [ -n "$SAVED_MULTIROOM" ] && [ "$PROFILE" = "${SAVED_PROFILE:-home}" ]; then MULTIROOM="$SAVED_MULTIROOM"
+elif [ "$PROFILE" = satellite ]; then MULTIROOM=client
+else MULTIROOM=off; fi
+case "$MULTIROOM" in off|server|client) ;; *) fail "Unbekannte Multiroom-Rolle '$MULTIROOM' (off, server oder client)" ;; esac
+if [ "${MR_SERVER_SET:-0}" = 1 ]; then MR_SERVER="$MR_SERVER_CLI"; else MR_SERVER="$(saved MR_SERVER)"; fi
+case "$MR_SERVER" in *[!A-Za-z0-9.:_-]*) fail "Ungültiger Name der Zentrale: $MR_SERVER" ;; esac
+PROFILE_CHANGED=0
+[ "$FIRST_INSTALL" = 0 ] && [ "$PROFILE" != "${SAVED_PROFILE:-home}" ] && PROFILE_CHANGED=1
 if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = root ] || ! id "$TARGET_USER" >/dev/null 2>&1; then
   fail "Desktop-Benutzer unbekannt. Mit sudo als normaler Benutzer starten oder --user NAME angeben."
 fi
@@ -139,6 +189,9 @@ cat <<EOF
       • $( [ $STREAMING = 1 ] && echo "Music Assistant (Docker) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
       • $( [ $TIDAL = 1 ] && echo "Tidal Connect (inoffiziell, Docker, mit Rückfrage)" || echo "kein Tidal Connect")
       • $( [ $BT = 1 ] && echo "Bluetooth-Empfang (bluez-alsa), Kopplung über das Display" || echo "kein Bluetooth")
+      • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )
+      • $( case "$MULTIROOM" in server) echo "Multiroom-Zentrale: Pakete snapserver + snapclient, /etc/snapserver.conf, /etc/default/snapclient, /etc/asound.conf mit Sendeweg (ca. 0,6 s Verzögerung)" ;; client) echo "Multiroom-Empfänger: Paket snapclient, /etc/default/snapclient (Zentrale: ${MR_SERVER:-automatisch finden})" ;; *) echo "kein Multiroom" ;; esac )
+      • $( [ "$DSP" = 1 ] && echo "Klangprozessor CamillaDSP $CDSP_VERSION + Kernel-Modul snd-aloop, /etc/asound.conf mit Loopback" || echo "kein Klangprozessor (Lautstärke direkt am HAT)")
 
 EOF
 confirm "Installation starten?" j || { echo "Abgebrochen."; exit 0; }
@@ -151,6 +204,13 @@ PKGS=(mpd mpc shairport-sync avahi-daemon alsa-utils python3-venv python3-dev cu
       unzip dbus rsync git)
 [ "$STREAMING" = 1 ] && PKGS+=(squeezelite)
 [ "$BT" = 1 ] && PKGS+=(bluez bluez-alsa-utils)
+[ "$DSP" = 1 ] && PKGS+=(libasound2-plugins)       # guter Abtastratenwandler (44,1 -> 48 kHz)
+[ "$MULTIROOM" = server ] && PKGS+=(snapserver snapclient)
+[ "$MULTIROOM" = client ] && PKGS+=(snapclient)
+if [ "$PROFILE" = car ]; then
+  PKGS+=(python3-lgpio)                              # GPIO für Zündung, Verstärker, Lenkradtasten
+  if apt-cache policy raspi-utils 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(raspi-utils); fi  # pinctrl
+fi
 if [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; then
   if ! command -v docker >/dev/null; then
     PKGS+=(docker.io)
@@ -206,6 +266,23 @@ if [ "$BOOTCFG" = 1 ] && [ -f "$CFG" ]; then
     fi
   fi
 
+  if [ "$PROFILE" = car ] && ! grep -qE '^\s*dtoverlay=gpio-poweroff' "$CFG"; then
+    HOLD_PIN="$(awk '/^\[/{s=($0=="[car]")} s && /^hold_pin *=/{gsub(/[^0-9-]/,"",$3); print $3}' "$ETC/config.toml" 2>/dev/null | tail -n 1)"
+    HOLD_PIN="${HOLD_PIN:-24}"
+    info "Auto: Damit der Pi sich nach dem Herunterfahren selbst vom Bordnetz trennt (Relais-Selbsthaltung,"
+    info "docs/auto/04-stromversorgung.md), schaltet der Kernel beim Ausschalten GPIO $HOLD_PIN auf LOW."
+    info "Ohne die Relais-Schaltung ist der Eintrag wirkungslos und schadet nicht."
+    if [ "$HOLD_PIN" -ge 0 ] 2>/dev/null && confirm "dtoverlay=gpio-poweroff (GPIO $HOLD_PIN) in $CFG eintragen (Backup wird angelegt)?" j; then
+      backup "$CFG"
+      { echo; echo "[all]"; echo "# --- Soundpi Auto: Selbsthaltung der Stromversorgung ---"
+        echo "dtoverlay=gpio-poweroff,gpiopin=$HOLD_PIN,active_low=1"; } >>"$CFG"
+      REBOOT_NEEDED=1
+      ok "config.txt: gpio-poweroff auf GPIO $HOLD_PIN"
+    else
+      warn "gpio-poweroff nicht eingetragen – der Pi bleibt nach dem Herunterfahren am Strom (Batterie!)"
+    fi
+  fi
+
   CMDLINE="$BOOT/cmdline.txt"
   if [ -f "$CMDLINE" ] && ! grep -q 'video=HDMI-A-1:1024x600' "$CMDLINE"; then
     info "Display: Normalerweise erkennt der Pi 1024×600 automatisch (EDID)."
@@ -238,14 +315,23 @@ ok "Benutzer 'soundpi', Musikordner $MUSIC (Verknüpfung ~/Musik)"
 
 # --- 4. Programm + Python-Umgebung --------------------------------------------------------
 step "Soundpi-Programm installieren"
-rsync -a --delete "$REPO_DIR/soundpi/" "$APP/soundpi/" --exclude __pycache__
-rsync -a --delete "$REPO_DIR/ui/" "$APP/ui/"
-rsync -a --delete "$REPO_DIR/scripts/" "$APP/scripts/"
+# Besitzer root: Teile davon laufen als root (soundpi-car, wifi.sh, usb-music.sh) und dürfen
+# weder vom Desktop-Benutzer noch vom Dienstbenutzer soundpi veränderbar sein.
+rsync -a --delete --chown=root:root "$REPO_DIR/soundpi/" "$APP/soundpi/" --exclude __pycache__
+rsync -a --delete --chown=root:root "$REPO_DIR/ui/" "$APP/ui/"
+rsync -a --delete --chown=root:root "$REPO_DIR/scripts/" "$APP/scripts/"
+install -d -m 0755 "$APP/config"
+rsync -a --delete --chown=root:root "$REPO_DIR/config/mics/" "$APP/config/mics/"   # Mikrofon-Kurven (Einmessen)
+chown root:root "$APP" "$APP/soundpi" "$APP/scripts"
 chmod 0755 "$APP"/scripts/*.sh
 [ -x "$APP/venv/bin/python" ] || python3 -m venv "$APP/venv"
 PIP="$APP/venv/bin/pip"
 "$PIP" install -q --upgrade pip
 "$PIP" install -q aiohttp python-mpd2 dbus-fast
+if [ "$DSP" = 1 ]; then
+  "$PIP" install -q numpy || warn "numpy nicht installiert – Einmessen steht nicht zur Verfügung"
+fi
+install -d -m 0750 -o soundpi -g soundpi "$DATA/measure" "$DATA/mics" 2>/dev/null || true
 ok "Programm in $APP"
 
 WAKE_ENGINE_OK=""
@@ -287,11 +373,51 @@ fi
 
 # --- 5. Konfiguration ---------------------------------------------------------------
 step "Konfiguration"
+TEMPLATE="$REPO_DIR/config/soundpi.toml"
+[ "$PROFILE" = car ] && TEMPLATE="$REPO_DIR/config/soundpi-car.toml"
 if [ ! -f "$ETC/config.toml" ]; then
-  install -m 0644 "$REPO_DIR/config/soundpi.toml" "$ETC/config.toml"
-  ok "Einstellungen: $ETC/config.toml"
+  install -m 0644 "$TEMPLATE" "$ETC/config.toml"
+  ok "Einstellungen: $ETC/config.toml (Profil $PROFILE)"
 else
-  ok "Einstellungen behalten: $ETC/config.toml (Vorlage: $REPO_DIR/config/soundpi.toml)"
+  ok "Einstellungen behalten: $ETC/config.toml (Vorlage: $TEMPLATE)"
+fi
+# Profil und Klangprozessor in der vorhandenen Datei eintragen (alles andere bleibt, wie es ist)
+if [ "$UPDATE" = 0 ]; then
+  [ "$PROFILE_CHANGED" = 1 ] && backup "$ETC/config.toml"
+  python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" <<'PY'
+import re, sys
+path, profile, dsp = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+multiroom, mr_server = sys.argv[4], sys.argv[5]
+text = open(path, encoding="utf-8").read()
+
+
+def set_key(text, section, key, value):
+    """key = value im Abschnitt [section] setzen; Abschnitt/Schlüssel bei Bedarf anlegen."""
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip() == f"[{section}]"), None)
+    if start is None:
+        return text.rstrip("\n") + f"\n\n[{section}]\n{key} = {value}\n"
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"\s*\[", lines[i])), len(lines))
+    for i in range(start + 1, end):
+        if re.match(rf"\s*{re.escape(key)}\s*=", lines[i]):
+            lines[i] = f"{key} = {value}"
+            return "\n".join(lines)
+    lines.insert(start + 1, f"{key} = {value}")
+    return "\n".join(lines)
+
+
+new = set_key(text, "general", "profile", f'"{profile}"')
+# Nur eintragen, wenn es vom Standard des Profils abweicht oder schon ein Eintrag da ist
+default_dsp = profile in ("car", "case")
+if dsp != default_dsp or re.search(r"(?m)^\[dsp\]", new):
+    new = set_key(new, "dsp", "enabled", "true" if dsp else "false")
+default_multiroom = "client" if profile == "satellite" else "off"
+if multiroom != default_multiroom or mr_server or re.search(r"(?m)^\[multiroom\]", new):
+    new = set_key(new, "multiroom", "role", f'"{multiroom}"')
+    new = set_key(new, "multiroom", "server", f'"{mr_server}"')
+if new != text:
+    open(path, "w", encoding="utf-8").write(new)
+PY
 fi
 if [ "$VOICE" = 0 ]; then
   # nur im Abschnitt [voice] "enabled = false" setzen
@@ -301,7 +427,81 @@ elif [ "$WAKE_ENGINE_OK" = vosk ]; then
   sed -i 's/^wake_engine = .*/wake_engine = "vosk"/' "$ETC/config.toml"
 fi
 
-put "$REPO_DIR/config/asound.conf" /etc/asound.conf
+# Vier Varianten: mit/ohne Klangprozessor × mit/ohne Multiroom-Sendeweg (nur die Zentrale sendet)
+ASOUND_SRC="$REPO_DIR/config/asound.conf"
+NEED_ALOOP=0
+if [ "$DSP" = 1 ]; then
+  ASOUND_SRC="$(mktemp)"
+  if [ "$MULTIROOM" = server ]; then cp "$REPO_DIR/config/asound-multiroom-dsp.conf" "$ASOUND_SRC"
+  else cp "$REPO_DIR/config/asound-dsp.conf" "$ASOUND_SRC"; fi
+  if ! find /usr/lib -name 'libasound_module_rate_samplerate.so' 2>/dev/null | grep -q .; then
+    sed -i '/^defaults\.pcm\.rate_converter/d' "$ASOUND_SRC"
+    warn "ALSA-Wandler 'samplerate' fehlt (libasound2-plugins) – einfache Abtastratenwandlung"
+  fi
+  NEED_ALOOP=1
+elif [ "$MULTIROOM" = server ]; then
+  ASOUND_SRC="$REPO_DIR/config/asound-multiroom.conf"
+  NEED_ALOOP=1
+fi
+if [ "$NEED_ALOOP" = 1 ]; then
+  # virtuelle Soundkarte "Loopback": Weg zu CamillaDSP und/oder zum Snapserver
+  echo "snd-aloop" >/etc/modules-load.d/soundpi-aloop.conf
+  echo "options snd-aloop index=5 id=Loopback pcm_substreams=2" >/etc/modprobe.d/soundpi-aloop.conf
+  if ! modprobe snd-aloop 2>/dev/null; then
+    warn "Kernel-Modul snd-aloop nicht ladbar – Klangprozessor/Multiroom erst nach Neustart/Kernel-Update"
+    REBOOT_NEEDED=1
+  fi
+else
+  rm -f /etc/modules-load.d/soundpi-aloop.conf /etc/modprobe.d/soundpi-aloop.conf
+fi
+put "$ASOUND_SRC" /etc/asound.conf
+
+# Multiroom (Snapcast): Zentrale = snapserver + lokaler snapclient, Empfänger = nur snapclient
+snap_opts() {  # Zeile für /etc/default/snapclient ausgeben: snap_opts <Ziel-PCM> [<Server>]
+  local lat
+  lat="$(python3 - "$ETC/config.toml" <<'PY' 2>/dev/null || echo 0
+import sys, tomllib
+try:
+    print(int(tomllib.load(open(sys.argv[1], "rb")).get("multiroom", {}).get("latency_ms", 0)))
+except (OSError, ValueError, TypeError):
+    print(0)
+PY
+)"
+  printf 'START_SNAPCLIENT=true\nSNAPCLIENT_OPTS="%s--soundcard %s --hostID soundpi-%s%s"\n' \
+    "${2:+--host $2 }" "$1" "$(hostname)" "$( [ "$lat" != 0 ] && echo " --latency $lat" )"
+}
+SNAP_TMP="$(mktemp)"
+if [ "$MULTIROOM" = server ]; then
+  SNAP_DEV="hw:Loopback,1,0"; [ "$DSP" = 1 ] && SNAP_DEV="hw:Loopback,1,1"
+  MR_BUFFER="$(python3 - "$ETC/config.toml" <<'PY' 2>/dev/null || echo 600
+import sys, tomllib
+try:
+    v = int(tomllib.load(open(sys.argv[1], "rb")).get("multiroom", {}).get("buffer_ms", 600))
+except (OSError, ValueError, TypeError):
+    v = 600
+print(min(2000, max(200, v)))
+PY
+)"
+  sed -e "s|@DEVICE@|$SNAP_DEV|" -e "s|@BUFFER@|$MR_BUFFER|" "$REPO_DIR/config/snapserver.conf" >"$SNAP_TMP"
+  put "$SNAP_TMP" /etc/snapserver.conf
+  snap_opts room 127.0.0.1 >"$SNAP_TMP"
+  put "$SNAP_TMP" /etc/default/snapclient
+  for u in snapserver snapclient; do id "$u" >/dev/null 2>&1 && usermod -aG audio "$u"; done
+  systemctl enable -q snapserver snapclient 2>/dev/null || warn "snapserver/snapclient ließen sich nicht aktivieren"
+  ok "Multiroom-Zentrale eingerichtet (Puffer $MR_BUFFER ms, Quelle $SNAP_DEV)"
+elif [ "$MULTIROOM" = client ]; then
+  snap_opts music "$MR_SERVER" >"$SNAP_TMP"
+  put "$SNAP_TMP" /etc/default/snapclient
+  id snapclient >/dev/null 2>&1 && usermod -aG audio snapclient
+  systemctl disable -q --now snapserver 2>/dev/null || true
+  systemctl enable -q snapclient 2>/dev/null || warn "snapclient ließ sich nicht aktivieren"
+  ok "Multiroom-Empfänger eingerichtet (Zentrale: ${MR_SERVER:-wird automatisch gesucht})"
+elif [ -n "$SAVED_MULTIROOM" ] && [ "$SAVED_MULTIROOM" != off ]; then
+  # war früher eingerichtet: Dienste stilllegen (Pakete bleiben)
+  systemctl disable -q --now snapserver snapclient 2>/dev/null || true
+  ok "Multiroom ausgeschaltet"
+fi
+rm -f "$SNAP_TMP"
 put "$REPO_DIR/config/mpd.conf" /etc/mpd.conf
 put "$REPO_DIR/config/shairport-sync.conf" /etc/shairport-sync.conf
 if [ -d /etc/raspotify ]; then put "$REPO_DIR/config/raspotify.conf" /etc/raspotify/conf; fi
@@ -328,12 +528,56 @@ if [ "$BT" = 1 ]; then
 fi
 ok "ALSA, MPD, AirPlay, Spotify konfiguriert (Gerätename „Soundpi“)"
 
+# --- 5b. Klangprozessor CamillaDSP ------------------------------------------------------
+if [ "$DSP" = 1 ]; then
+  step "Klangprozessor CamillaDSP $CDSP_VERSION"
+  CDSP_BIN=/usr/local/bin/camilladsp
+  if [ -x "$CDSP_BIN" ] && "$CDSP_BIN" --version 2>/dev/null | grep -q "$CDSP_VERSION"; then
+    ok "CamillaDSP $CDSP_VERSION bereits installiert"
+  elif [ "$ARCH" != aarch64 ]; then
+    warn "CamillaDSP: fertiges Programm nur für 64-Bit (aarch64) hinterlegt – bitte von Hand nach $CDSP_BIN legen"
+  else
+    TMPD="$(mktemp -d)"
+    info "Lade $CDSP_URL"
+    if curl -fL --progress-bar -o "$TMPD/camilladsp.tar.gz" "$CDSP_URL" \
+       && echo "$CDSP_SHA256  $TMPD/camilladsp.tar.gz" | sha256sum -c --status; then
+      tar -xzf "$TMPD/camilladsp.tar.gz" -C "$TMPD" camilladsp
+      install -m 0755 "$TMPD/camilladsp" "$CDSP_BIN"
+      ok "CamillaDSP $CDSP_VERSION installiert (Prüfsumme stimmt)"
+    else
+      warn "CamillaDSP nicht installiert: Download fehlgeschlagen oder Prüfsumme falsch – nichts verändert"
+    fi
+    rm -rf "$TMPD"
+  fi
+  # Start-Konfiguration aus den gespeicherten Klangeinstellungen erzeugen (JSON ist gültiges YAML)
+  if (cd "$APP" && sudo -u soundpi "$APP/venv/bin/python" -m soundpi.dsp.build \
+        --config "$ETC/config.toml" --settings "$DATA/dsp.json" --out "$DATA/camilladsp.yml"); then
+    if [ -x "$CDSP_BIN" ]; then
+      if "$CDSP_BIN" --check "$DATA/camilladsp.yml" >/dev/null 2>&1; then ok "CamillaDSP-Konfiguration geprüft"
+      else warn "CamillaDSP lehnt die Konfiguration ab – siehe: camilladsp --check $DATA/camilladsp.yml"; fi
+    fi
+  else
+    warn "CamillaDSP-Konfiguration nicht erzeugt – siehe Protokoll"
+  fi
+fi
+
 # --- 6. Dienste ------------------------------------------------------------------------
 step "Dienste einrichten"
 for unit in soundpi-core.service soundpi-voice.service soundpi-squeezelite.service \
-            soundpi-music-assistant.service soundpi-tidal-connect.service; do
+            soundpi-music-assistant.service soundpi-tidal-connect.service \
+            soundpi-camilladsp.service soundpi-car.service; do
   put "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
+# USB-Stick mit Musik: nur lesend einhängen, danach MPD aktualisieren
+put "$REPO_DIR/config/99-soundpi-usb.rules" /etc/udev/rules.d/99-soundpi-usb.rules
+udevadm control --reload 2>/dev/null || true
+install -d -m 0755 "$MUSIC/usb"
+udevadm trigger --subsystem-match=block --action=add 2>/dev/null || true   # schon steckende Sticks
+# Protokoll klein halten (SD-Karte schonen)
+install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=60M\n' >/etc/systemd/journald.conf.d/soundpi.conf
+MIXER_MODE=speaker; { [ "$PROFILE" = car ] || [ "$PROFILE" = case ]; } && MIXER_MODE=line
+if [ "$(cat "$DATA/.mixer-done" 2>/dev/null)" != "$MIXER_MODE" ]; then rm -f "$DATA/.mixer-done"; fi
 if [ "$BT" = 1 ]; then
   put "$REPO_DIR/systemd/dropins/bluealsa.conf" /etc/systemd/system/bluealsa.service.d/soundpi.conf
   put "$REPO_DIR/systemd/dropins/bluealsa-aplay.conf" /etc/systemd/system/bluealsa-aplay.service.d/soundpi.conf
@@ -346,8 +590,8 @@ ConditionPathExists=!$DATA/.mixer-done
 
 [Service]
 Type=oneshot
-ExecStart=$APP/scripts/mixer-setup.sh
-ExecStartPost=/usr/bin/touch $DATA/.mixer-done
+ExecStart=$APP/scripts/mixer-setup.sh wm8960soundcard $MIXER_MODE
+ExecStartPost=/bin/sh -c 'echo $MIXER_MODE >$DATA/.mixer-done'
 
 [Install]
 WantedBy=multi-user.target
@@ -356,6 +600,48 @@ systemctl daemon-reload
 systemctl enable -q mpd shairport-sync soundpi-core soundpi-mixer
 dpkg -s raspotify >/dev/null 2>&1 && systemctl enable -q raspotify
 if [ "$VOICE" = 1 ]; then systemctl enable -q soundpi-voice; else systemctl disable -q soundpi-voice 2>/dev/null || true; fi
+if [ "$DSP" = 1 ] && [ -x /usr/local/bin/camilladsp ]; then
+  systemctl enable -q soundpi-camilladsp
+else
+  systemctl disable -q --now soundpi-camilladsp 2>/dev/null || true
+fi
+if [ "$PROFILE" = car ]; then
+  systemctl enable -q soundpi-car
+  if ! python3 -c "import lgpio" 2>/dev/null; then
+    warn "Python-Modul lgpio fehlt (Paket python3-lgpio) – Zündung, Verstärker und Tasten bleiben ohne Funktion"
+  fi
+  # Zündungs-Pin für den (optionalen) Haken beim Ausschalten bereitlegen (nur wenn ein Pin gesetzt ist)
+  IGN_PIN=$(python3 - "$ETC/config.toml" <<'PY' || echo -1
+import sys, tomllib
+try:
+    car = tomllib.load(open(sys.argv[1], "rb")).get("car", {})
+except (OSError, ValueError):
+    car = {}
+print(int(car.get('ignition_pin', 27)))
+print(1 if car.get('ignition_active_low', True) else 0)
+PY
+)
+  IGN_LOW=$(echo "$IGN_PIN" | sed -n 2p); IGN_PIN=$(echo "$IGN_PIN" | sed -n 1p)
+  if [ "${IGN_PIN:--1}" -ge 0 ] 2>/dev/null; then
+    printf 'IGNITION_PIN=%s\nIGNITION_ACTIVE_LOW=%s\n' "$IGN_PIN" "${IGN_LOW:-1}" >"$ETC/car-ignition.env"
+  else
+    rm -f "$ETC/car-ignition.env"
+    info "Kein Zündungs-Pin ([car] ignition_pin = -1): der Pi läuft dauerhaft, Nachlauf/Abschalten entfallen"
+  fi
+  HOOK=/usr/lib/systemd/system-shutdown/soundpi-ignition-check
+  if [ "$UPDATE" = 0 ] && [ ! -e "$HOOK" ]; then
+    info "Optional (experimentell, auf echter Hardware noch nicht erprobt): Wird die Zündung genau während"
+    info "des Herunterfahrens wieder eingeschaltet, startet der Pi neu, statt ausgeschaltet stehen zu bleiben."
+    if confirm "Diesen Haken installieren?" n vorsichtig; then
+      install -D -m 0755 "$REPO_DIR/scripts/ignition-check.sh" "$HOOK"
+      ok "Haken installiert: $HOOK"
+    fi
+  elif [ -e "$HOOK" ]; then
+    install -D -m 0755 "$REPO_DIR/scripts/ignition-check.sh" "$HOOK"
+  fi
+else
+  systemctl disable -q --now soundpi-car 2>/dev/null || true
+fi
 if [ "$BT" = 1 ]; then
   systemctl enable -q bluetooth bluealsa bluealsa-aplay
   systemctl restart bluetooth bluealsa bluealsa-aplay || warn "Bluetooth-Dienste starten nach dem Neustart"
@@ -363,8 +649,9 @@ if [ "$BT" = 1 ]; then
 fi
 
 if aplay -l 2>/dev/null | grep -qi wm8960; then
-  "$APP/scripts/mixer-setup.sh" && touch "$DATA/.mixer-done"
-  for s in mpd shairport-sync raspotify soundpi-core soundpi-voice; do
+  "$APP/scripts/mixer-setup.sh" wm8960soundcard "$MIXER_MODE" && echo "$MIXER_MODE" >"$DATA/.mixer-done"
+  # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
+  for s in soundpi-camilladsp snapserver snapclient mpd shairport-sync raspotify soundpi-core soundpi-voice soundpi-car; do
     systemctl is-enabled -q "$s" 2>/dev/null && systemctl restart "$s" || true
   done
   ok "Dienste gestartet"
@@ -425,7 +712,7 @@ if [ "$TIDAL" = 1 ]; then
     if ! { git -C "$APP/tidal-connect" fetch -q origin && git -C "$APP/tidal-connect" checkout -q "$TIDAL_COMMIT"; }; then
       warn "Tidal-Connect-Stand $TIDAL_COMMIT nicht gefunden – nutze vorhandenen"
     fi
-    install -m 0644 "$REPO_DIR/config/asound.conf" "$APP/tidal-connect/userconfig/asound.conf"
+    install -m 0644 /etc/asound.conf "$APP/tidal-connect/userconfig/asound.conf"
     if docker pull -q edgecrush3r/tidal-connect:latest >/dev/null; then
       systemctl enable -q soundpi-tidal-connect
       systemctl restart soundpi-tidal-connect || true
@@ -505,6 +792,10 @@ KIOSK=$KIOSK
 STREAMING=$STREAMING
 TIDAL=$TIDAL
 BT=$BT
+PROFILE="$PROFILE"
+DSP=$DSP
+MULTIROOM="$MULTIROOM"
+MR_SERVER="$MR_SERVER"
 EOF
 # shellcheck disable=SC2024  # Datei schreibt root, sudo gilt nur für git
 sudo -u "$TARGET_USER" git -C "$REPO_DIR" log -1 --format='{"commit": "%h", "date": "%cs", "subject": "%s"}' \
@@ -525,6 +816,21 @@ step "Selbsttest"
 for _ in $(seq 1 15); do curl -fs -o /dev/null http://127.0.0.1:8080/api/state && break; sleep 1; done
 if curl -fs -o /dev/null http://127.0.0.1:8080/api/state; then ok "Soundpi-Core antwortet"
 else warn "Soundpi-Core antwortet nicht – siehe: journalctl -u soundpi-core -n 50"; fi
+if [ "$DSP" = 1 ]; then
+  if systemctl is-active -q soundpi-camilladsp; then ok "Klangprozessor läuft"
+  else warn "Klangprozessor läuft (noch) nicht – nach dem Neustart prüfen: systemctl status soundpi-camilladsp"; fi
+fi
+if [ "$PROFILE" = car ]; then
+  if systemctl is-active -q soundpi-car; then ok "Fahrzeug-Dienst läuft (Zündung, Verstärker, Lenkradtasten)"
+  else warn "Fahrzeug-Dienst läuft nicht – siehe: journalctl -u soundpi-car -n 30"; fi
+fi
+if [ "$MULTIROOM" = server ]; then
+  if systemctl is-active -q snapserver && systemctl is-active -q snapclient; then ok "Multiroom-Zentrale läuft (Räume: Display → Klang → Räume oder http://$(hostname).local:1780)"
+  else warn "Multiroom-Dienste laufen (noch) nicht – siehe: journalctl -u snapserver -u snapclient -n 30"; fi
+elif [ "$MULTIROOM" = client ]; then
+  if systemctl is-active -q snapclient; then ok "Multiroom-Empfänger läuft"
+  else warn "Multiroom-Empfänger läuft (noch) nicht – siehe: journalctl -u snapclient -n 30"; fi
+fi
 if command -v vcgencmd >/dev/null; then
   T="$(vcgencmd get_throttled | cut -d= -f2)"
   if [ "$T" = 0x0 ]; then ok "Stromversorgung OK"
@@ -541,6 +847,9 @@ cat <<EOF
   Status:                $APP/scripts/status.sh
   Audio-Test:            $APP/scripts/audio-test.sh
   Protokoll:             $LOG
+$( [ "$PROFILE" = car ] && echo "  Einbau im Auto:        $REPO_DIR/docs/auto/README.md" )$( [ "$PROFILE" = case ] && echo "  Sound-Koffer bauen:    $REPO_DIR/docs/koffer/README.md" )$( [ "$MULTIROOM" != off ] && echo "
+  Multiroom/Satelliten:  $REPO_DIR/docs/multiroom/README.md" )$( [ "$DSP" = 1 ] && echo "
+  Einmessen:             $REPO_DIR/docs/einmessen/README.md" )
 
   Sofort-Updates (optional): im GitHub-Repo unter Settings → Secrets and variables → Actions
   das Secret SOUNDPI_NTFY_TOPIC = $UPDATE_TOPIC anlegen.

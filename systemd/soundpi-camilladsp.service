@@ -1,0 +1,26 @@
+[Unit]
+Description=Soundpi: Klangprozessor (CamillaDSP – Equalizer, Loudness, Weichen, Begrenzer)
+# Liest vom ALSA-Loopback (alle Quellen mischen dort hinein) und spielt auf den DAC.
+# Die Konfigdatei schreibt soundpi-core; CamillaDSP läuft damit auch ohne soundpi-core.
+After=sound.target
+ConditionPathExists=/var/lib/soundpi/camilladsp.yml
+# Nie aufgeben: Ist die Soundkarte beim Start noch nicht da, endet CamillaDSP sofort. Ohne diese
+# Zeile bliebe der Dienst nach 5 Versuchen in 10 s für immer stehen (kein Ton bis zum Neustart).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=soundpi
+Group=audio
+# -p/-a: Websocket nur lokal (keine Anmeldung!)   -g-40: leise starten, bis soundpi-core
+# die gemerkte Lautstärke setzt
+ExecStart=/usr/local/bin/camilladsp -p 1234 -a 127.0.0.1 -g-40 /var/lib/soundpi/camilladsp.yml
+Restart=always
+RestartSec=1
+# Echtzeit-Priorität für die Audio-Threads (sonst Aussetzer unter Last)
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=10
+LimitRTPRIO=95
+
+[Install]
+WantedBy=multi-user.target

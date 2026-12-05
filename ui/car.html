@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Soundpi Auto</title>
+  <link rel="stylesheet" href="/ui/car.css">
+</head>
+<body>
+  <!-- Fahr-Ansicht: alles auf einem Bild, kein Scrollen, kein Wischen -->
+  <main class="drive">
+    <header class="bar">
+      <div id="clock" class="clock">--:--</div>
+      <div id="net" class="status" aria-label="Netz"><i data-icon="wifi"></i><span id="net-text"></span></div>
+      <div id="bt" class="status hidden" aria-label="Bluetooth"><i data-icon="bluetooth"></i><span id="bt-text"></span></div>
+      <div class="grow"></div>
+      <button id="mic" class="hbtn square" aria-label="Sprachbefehl"><i data-icon="mic"></i></button>
+      <button id="btn-source" class="hbtn"><i data-icon="swap"></i><span>Quelle</span></button>
+      <button id="btn-sound" class="hbtn hidden"><i data-icon="tune"></i><span>Klang</span></button>
+      <button id="btn-menu" class="hbtn"><i data-icon="menu"></i><span>Menü</span></button>
+    </header>
+
+    <div id="notice" class="notice hidden" role="status">
+      <span id="notice-text"></span>
+      <button id="notice-btn" class="hidden"></button>
+    </div>
+
+    <section class="now">
+      <div id="cover" class="cover">
+        <img id="cover-img" class="hidden" alt="">
+        <div id="cover-fallback" class="cover-fallback"><i data-icon="note"></i></div>
+      </div>
+      <div class="meta">
+        <div id="source" class="source"></div>
+        <div id="title" class="title"></div>
+        <div id="artist" class="artist"></div>
+      </div>
+      <div class="transport">
+        <button id="prev" class="big" aria-label="Zurück"><i data-icon="prev"></i></button>
+        <button id="play" class="big primary" aria-label="Abspielen oder Pause"><i data-icon="play"></i></button>
+        <button id="next" class="big" aria-label="Weiter"><i data-icon="next"></i></button>
+      </div>
+    </section>
+
+    <aside class="volume">
+      <button id="vol-up" class="big" aria-label="Lauter"><i data-icon="plus"></i></button>
+      <div class="vol-show"><div id="vol-val" class="vol-val">–</div><div class="vol-bar"><div id="vol-fill"></div></div></div>
+      <button id="vol-down" class="big" aria-label="Leiser"><i data-icon="minus"></i></button>
+      <button id="vol-mute" class="mute" aria-label="Stumm"><i data-icon="vol"></i><span>Stumm</span></button>
+    </aside>
+
+    <section id="favs" class="favs" aria-label="Favoriten"></section>
+  </main>
+
+  <!-- Klang-Presets (auch während der Fahrt: 2 Tipps) -->
+  <div id="sound" class="sheet hidden">
+    <header class="sheet-head"><h2>Klang</h2><button class="hbtn" data-close><i data-icon="close"></i><span>Schließen</span></button></header>
+    <div id="presets" class="presets"></div>
+  </div>
+
+  <!-- Menü -->
+  <div id="menu" class="sheet hidden">
+    <header class="sheet-head">
+      <button id="menu-back" class="hbtn hidden"><i data-icon="back"></i><span>Zurück</span></button>
+      <h2 id="menu-title">Menü</h2>
+      <button class="hbtn" data-close><i data-icon="close"></i><span>Schließen</span></button>
+    </header>
+
+    <!-- Startseite des Menüs -->
+    <div class="page" data-page="home">
+      <div class="row">
+        <span class="row-label">Anzeige</span>
+        <div id="theme" class="seg">
+          <button data-theme="auto">Auto</button><button data-theme="day">Tag</button><button data-theme="night">Nacht</button>
+        </div>
+      </div>
+      <div id="locked" class="locked">
+        <p>Während der Fahrt ist nur die Fahr-Ansicht bedienbar.</p>
+        <button id="unlock" class="wide"><i data-icon="lock"></i><span id="unlock-text">Beifahrer bedient – 2 Sekunden halten</span></button>
+      </div>
+      <div id="tiles" class="tiles">
+        <button data-go="wifi"><i data-icon="wifi"></i><span>WLAN</span><small id="t-wifi"></small></button>
+        <button data-go="bt"><i data-icon="bluetooth"></i><span>Bluetooth</span><small id="t-bt"></small></button>
+        <button data-go="favs"><i data-icon="star"></i><span>Favoriten</span><small>bearbeiten</small></button>
+        <button data-go="vehicle"><i data-icon="car"></i><span>Fahrzeug</span><small id="t-vehicle"></small></button>
+        <a href="/sound" id="link-sound"><i data-icon="tune"></i><span>Klang einstellen</span><small>Equalizer, Laufzeit</small></a>
+        <a href="/?full=1"><i data-icon="apps"></i><span>Alle Funktionen</span><small>Radio, Musik, System</small></a>
+        <button id="relock"><i data-icon="lock"></i><span>Wieder sperren</span><small>Fahrsperre</small></button>
+        <button id="leave-car" class="hidden"><i data-icon="apps"></i><span>Fahr-Ansicht beenden</span><small>zurück zur normalen Oberfläche</small></button>
+      </div>
+    </div>
+
+    <!-- WLAN -->
+    <div class="page hidden" data-page="wifi">
+      <div class="split">
+        <div class="col">
+          <div class="col-head"><span id="wifi-status" class="muted"></span><button id="wifi-scan" class="btn">Netze suchen</button></div>
+          <ul id="wifi-list" class="list"></ul>
+        </div>
+        <div id="wifi-detail" class="col detail"></div>
+      </div>
+    </div>
+
+    <!-- Bluetooth -->
+    <div class="page hidden" data-page="bt">
+      <div class="split">
+        <div class="col">
+          <p id="bt-status" class="muted"></p>
+          <button id="bt-pair" class="wide"><i data-icon="bluetooth"></i><span>Handy koppeln</span></button>
+        </div>
+        <div class="col"><ul id="bt-devices" class="list"></ul></div>
+      </div>
+    </div>
+
+    <!-- Favoriten bearbeiten -->
+    <div class="page hidden" data-page="favs">
+      <p id="fav-hint" class="muted">Platz antippen, dann Sender oder Playlist wählen.</p>
+      <div id="fav-slots" class="slots"></div>
+      <div id="fav-pick" class="pick hidden"></div>
+    </div>
+
+    <!-- Fahrzeug -->
+    <div class="page hidden" data-page="vehicle">
+      <div class="split">
+        <ul id="vehicle-list" class="list facts col"></ul>
+        <div class="col">
+          <p id="extend-info" class="muted"></p>
+          <button id="extend" class="wide"><span>Länger an lassen</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bestätigung -->
+  <div id="confirm" class="dialog hidden">
+    <div class="dialog-box">
+      <p id="confirm-text"></p>
+      <div class="dialog-btns"><button id="confirm-no" class="btn">Abbrechen</button><button id="confirm-yes" class="btn accent">Ja</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/ui/osk.js"></script>
+  <script src="/ui/car.js"></script>
+</body>
+</html>

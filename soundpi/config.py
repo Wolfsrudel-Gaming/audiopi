@@ -19,7 +19,8 @@ DEFAULTS: dict = {
         "http_host": "127.0.0.1",
         "http_port": 8080,
         "data_dir": "/var/lib/soundpi",
-        # "home" = Lautsprecher im Zimmer, "car" = Autoradio (siehe PROFILES unten)
+        # "home" = Lautsprecher im Zimmer, "car" = fest im Auto, "case" = Sound-Koffer,
+        # "satellite" = Empfänger in einem weiteren Raum (siehe PROFILES unten)
         "profile": "home",
     },
     "audio": {
@@ -76,8 +77,20 @@ DEFAULTS: dict = {
         # WM8960: S32_LE (gleiche Wortbreite wie die Mikrofon-Aufnahme, siehe asound-dsp.conf).
         # Leer = CamillaDSP wählt selbst; USB-DACs brauchen oft "S16_LE" oder "S24_3_LE".
         "playback_format": "S32_LE",
-        # "stereo" (2 Kanäle), "front_rear" (4: VL VR HL HR), "front_sub" (4: VL VR Sub Sub)
+        # Layout der Ausgänge: "stereo" (2), "stereo_sub" (4: L R Sub Sub; alter Name "front_sub"),
+        # "front_rear" (4: VL VR HL HR), "front_rear_sub" (6), "two_way" (4: TT-L TT-R HT-L HT-R),
+        # "two_way_sub" (6), "three_way" (6: TT MT HT). Alles hier ist nur der Startwert –
+        # am Display geändert landet es in <data_dir>/dsp.json unter "hw".
         "layout": "stereo",
+        # Kanäle der Karte (0 = so viele wie das Layout braucht) und Zuordnung logischer
+        # Ausgang -> physischer Kanal (leer = 1:1), z. B. [0, 1, 4, 5]
+        "playback_channels": 0,
+        "playback_map": [],
+        # Quelle: "player" = Loopback (alle Soundpi-Quellen), "live" = Line-In einer Karte
+        "source": "player",
+        # Live-Eingang: Gerät, Format, Kanalzahl, welche Kanäle links/rechts sind, Blockgröße
+        # (dieselbe Karte wie playback_device: ein Takt, Latenz ~ 2*chunksize/samplerate)
+        "live": {"device": "", "format": "", "channels": 2, "left": 0, "right": 1, "chunksize": 256},
         # Lautstärke 1 % ... 100 % = min_db ... max_db am Main-Fader (0 % = stumm)
         "min_db": -49.5,
         "max_db": 0.0,
@@ -110,6 +123,8 @@ DEFAULTS: dict = {
         "night_to": "07:00",
         # Fahrsperre: bei Zündung an nur die Fahr-Ansicht; Entsperren nur bewusst im Stand
         "driving_lock": True,
+        # true = kein Zündsignal: die Fahr-Ansicht wird am Display ein- und ausgeschaltet (Koffer)
+        "manual": False,
         # Beim Start die zuletzt gehörte Quelle fortsetzen
         "resume": True,
         "start_volume_max": 40,       # nach dem Start nie lauter als das
@@ -124,6 +139,8 @@ DEFAULTS: dict = {
             "wheel": ["2,0", "2,1", "2,2"],
             "wheel_invert": False,
             "long_press": 0.8,
+            "repeat": 0.25,          # s; Wiederholung beim Halten (Lautstärke)
+            "max_hold": 10.0,        # s; länger "gedrückt" = hängende Taste, keine Wiederholung mehr (0 = aus)
         },
         # Tasten-Aktionen (Name -> Aktion), getrennt für kurz und lang
         "actions": {
@@ -136,6 +153,28 @@ DEFAULTS: dict = {
         # Lautstärke mit dem Tempo anheben (braucht USB-GPS + gpsd)
         "speed_volume": {"enabled": False, "gpsd_host": "127.0.0.1", "gpsd_port": 2947,
                          "start_kmh": 40, "db_per_kmh": 0.1, "max_db": 8.0},
+    },
+    # Multiroom über Snapcast. "server" = diese Zentrale verteilt ihre Musik an alle Räume (und
+    # spielt selbst über einen lokalen Empfänger mit, sonst wäre sie nicht synchron),
+    # "client" = dieser Soundpi ist Empfänger. Umstellen mit: sudo ./install.sh --multiroom …
+    "multiroom": {
+        "role": "off",
+        "server": "",            # nur Empfänger: Name/IP der Zentrale (leer = automatisch finden)
+        "client_id": "",         # eigene Kennung beim Server (leer = soundpi-<Rechnername>)
+        "rpc_url": "",           # Steuer-Schnittstelle des Servers (leer = Standard, Port 1780)
+        "latency_ms": 0,         # Ausgleich für diesen Raum (z. B. Bluetooth-/Funk-Strecke dahinter)
+        "buffer_ms": 600,        # Puffer des Servers; ESP32 ohne PSRAM schaffen höchstens ~750 ms
+    },
+    # Einmessen: Messmikrofon und Pegel. Das Mikrofon ist ein ALSA-Aufnahmegerät
+    # ("mic" = die Mikrofone des HAT; USB-Mikro/-Interface z. B. "plughw:CARD=USB,DEV=0").
+    "measure": {
+        "mic_device": "mic",
+        "mic_channel": 0,
+        "mic_channels": 2,
+        "mic_format": "S16_LE",
+        "calibration": "flat",   # Name einer Kalibrierdatei (config/mics oder <data_dir>/mics)
+        "level_db": -30.0,       # Lautstärke während der Messung (Main-Fader)
+        "play_device": "voice",
     },
     # WLAN/Hotspot (NetworkManager). Bei getakteter Verbindung keine automatischen Updates.
     "network": {"manage": True, "poll": 15, "updates_on_metered": False},
@@ -192,6 +231,21 @@ PROFILES: dict = {
         "car": {"enabled": True},
         "ui": {"idle_clock_after": 0, "dim_after": 0},
         "weather": {"enabled": False},
+    },
+    # Sound-Koffer: tragbar, wechselnde Soundkarten, mal Veranstaltung, mal Auto, mal Radio.
+    # Kein Zündsignal, keine GPIO-Schaltung – die Fahr-Ansicht schaltet man am Display ein.
+    "case": {
+        "general": {"name": "Soundpi Koffer"},
+        "audio": {"music_control_card": "Loopback", "start_volume": 30},
+        "dsp": {"enabled": True},
+        "car": {"enabled": True, "manual": True, "ignition_pin": -1, "hold_pin": -1, "amp_pin": -1,
+                "resume": False},
+        "ui": {"idle_clock_after": 0, "dim_after": 0},
+    },
+    # Zweit-Pi als Empfänger in einem weiteren Raum (eigene Quellen bleiben nutzbar)
+    "satellite": {
+        "general": {"name": "Soundpi Raum"},
+        "multiroom": {"role": "client"},
     },
 }
 

@@ -1,0 +1,16 @@
+# Soundpi-Vorgaben für die Snapclient-Firmware (CarlosDerSeher/snapclient) auf dem ESP32.
+#
+# Das ist KEINE vollständige sdkconfig, sondern ein Merkzettel: Die Optionsnamen der Firmware
+# ändern sich zwischen den Versionen. Trage die Werte in `idf.py menuconfig` ein und vergleiche
+# mit dem README des Projekts. Verdrahtung: docs/multiroom/README.md, Abschnitt 3.2.
+#
+# Modul:            ESP32-WROVER (PSRAM an)
+# DAC:              PCM5102A (I2S, kein I2C, keine Hardware-Lautstärke)
+# I2S BCLK:         GPIO 26
+# I2S LRCK / WS:    GPIO 25
+# I2S DATA OUT:     GPIO 22
+# I2S MCLK:         nicht benutzt (SCK des PCM5102A liegt auf GND)
+# Mute / Amp-Enable (optional): GPIO 13, aktiv HIGH = Verstärker an
+# Snapserver:       automatisch (mDNS) oder IP der Soundpi-Zentrale, Port 1704
+# Strom des Servers: FLAC, 48000 Hz, 16 Bit, Stereo, Puffer 600 ms
+# WLAN:             2,4 GHz, Stromsparmodus aus

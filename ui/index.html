@@ -27,6 +27,8 @@
         <span id="timer-chip" class="chip hidden"><i data-icon="timer"></i><b></b></span>
         <span id="mic-off-chip" class="chip warn hidden"><i data-icon="micoff"></i>Mikro aus</span>
         <span id="offline-chip" class="chip warn hidden">Verbindung …</span>
+        <button id="car-on" class="chip hidden" aria-label="Fahr-Ansicht einschalten">🚗 Fahr-Ansicht</button>
+        <a id="sound-chip" class="chip hidden" href="/sound" aria-label="Klang einstellen">🎚 Klang</a>
         <button id="kids-on" class="chip kidsbtn" aria-label="Kindermodus einschalten">🧸 Kindermodus</button>
         <time id="clock">--:--</time>
       </div>
@@ -167,6 +169,13 @@
           <div class="actions">
             <button class="btn" id="kids-edit">Kacheln bearbeiten</button>
             <button class="btn accent" id="kids-start">🧸 Einschalten</button>
+          </div>
+        </div>
+        <div class="card hidden" id="car-card">
+          <h3>Fahr-Ansicht</h3>
+          <p class="muted small">Große Tasten, Favoriten, Tag/Nacht – für Auto und Koffer. Zurück über das Menü der Fahr-Ansicht (Schloss halten → „Fahr-Ansicht beenden“).</p>
+          <div class="actions">
+            <button class="btn accent" id="car-start">🚗 Einschalten</button>
           </div>
         </div>
         <div class="card">

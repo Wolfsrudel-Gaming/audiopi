@@ -1,0 +1,22 @@
+# /etc/udev/rules.d/99-soundpi-usb.rules – USB-Stick mit Musik (Soundpi)
+#
+# Trifft nur Dateisystem-Partitionen von USB-Geräten (ID_BUS=usb, ID_FS_USAGE=filesystem).
+# Die SD-Karte (mmcblk…) hat kein ID_BUS=usb und ist damit nie betroffen; ein System, das von
+# USB startet, erkennt und überspringt zusätzlich das Skript (Systemplatte, schon eingehängt).
+#
+# Das eigentliche Einhängen (nur lesend) macht /opt/soundpi/scripts/usb-music.sh. Es läuft über
+# systemd-run als eigener kurzer Dienst, weil udev selbst weder einhängen noch länger warten
+# noch mit MPD/soundpi-core über das Netz (auch nicht 127.0.0.1) sprechen darf.
+# Protokoll: journalctl -t soundpi-usb
+#
+# UDISKS_IGNORE: der Dateimanager der Desktop-Sitzung soll den Stick nicht zusätzlich
+# (beschreibbar) einhängen und kein Fenster auf dem Display öffnen.
+
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", \
+  ENV{UDISKS_IGNORE}="1", \
+  RUN+="/usr/bin/systemd-run --no-block --collect --quiet --property=SyslogIdentifier=soundpi-usb /opt/soundpi/scripts/usb-music.sh add %k"
+
+# Beim Abziehen: aushängen und Ordner entfernen (das Skript tut nur etwas, wenn es das Gerät
+# selbst eingehängt hat).
+ACTION=="remove", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", \
+  RUN+="/usr/bin/systemd-run --no-block --collect --quiet --property=SyslogIdentifier=soundpi-usb /opt/soundpi/scripts/usb-music.sh remove %k"

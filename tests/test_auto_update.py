@@ -58,9 +58,11 @@ def env(tmp_path):
     conf.write_text(f'REPO_DIR="{repo}"\nTARGET_USER="{os.environ.get("USER", "root") or "root"}"\n')
     statusf = tmp_path / "update.json"
     log = tmp_path / "install.log"
+    config_toml = tmp_path / "config.toml"      # gibt es zunächst nicht (wie vor der Installation)
     environ = {**os.environ, "SOUNDPI_INSTALL_CONF": str(conf), "SOUNDPI_UPDATE_STATUS": str(statusf),
                "SOUNDPI_URL": f"http://127.0.0.1:{httpd.server_address[1]}",
-               "SOUNDPI_UPDATE_LOCK": str(tmp_path / "lock"), "INSTALL_LOG": str(log)}
+               "SOUNDPI_UPDATE_LOCK": str(tmp_path / "lock"), "INSTALL_LOG": str(log),
+               "SOUNDPI_CONFIG": str(config_toml)}
 
     def run(*args):
         r = subprocess.run(["bash", str(SCRIPT), *args], env=environ, capture_output=True, text=True)
@@ -77,7 +79,8 @@ def env(tmp_path):
         git(seed, "push", "-q", "origin", "main")
         return git(seed, "rev-parse", "HEAD")
 
-    yield {"run": run, "publish": publish, "repo": repo, "state": state, "log": log}
+    yield {"run": run, "publish": publish, "repo": repo, "state": state, "log": log,
+           "config": config_toml}
     httpd.shutdown()
 
 
@@ -144,3 +147,59 @@ def test_core_unreachable_still_updates(env):
     (e["state"].parent / "state").write_text("{}")
     code, st, out = e["run"]()
     assert st["result"] == "updated" and st["commit"] == v2, out
+
+
+def test_metered_connection_defers_update(env):
+    """Über den Handy-Hotspot (getaktet) wird nicht von selbst aktualisiert."""
+    e = env
+    v2 = e["publish"]("v2")
+    e["state"].write_text(json.dumps({"idle_for": 3600, "metered": True, "online": True}))
+    code, st, out = e["run"]()
+    assert code == 0 and st["result"] == "waiting", out
+    assert "getaktete Verbindung (Handy-Hotspot)" in st["message"] and v2[:7] in st["message"]
+    assert git(e["repo"], "rev-parse", "HEAD") != v2 and installs(e) == []
+
+    # Konfiguration vorhanden, aber ohne (oder mit ausgeschalteter) Erlaubnis -> weiter warten
+    for text in ("[network]\npoll = 15\n",
+                 "[network]\nupdates_on_metered = false\n",
+                 "# updates_on_metered = true\n[network]\n#updates_on_metered = true\n",
+                 "[update]\nupdates_on_metered = true\n[network]\nmanage = true\n",
+                 "kaputt = [\n"):
+        e["config"].write_text(text)
+        code, st, out = e["run"]()
+        assert st["result"] == "waiting" and installs(e) == [], text
+
+    # "Jetzt nach Updates suchen" am Display gilt auch über den Hotspot
+    code, st, out = e["run"]("--now")
+    assert code == 0 and st["result"] == "updated" and st["commit"] == v2, out
+
+    # Ausdrücklich erlaubt: [network] updates_on_metered = true
+    v3 = e["publish"]("v3")
+    e["config"].write_text('[general]\nprofile = "car"\n\n  [network]   # Hotspot\n'
+                           "poll = 15\n  updates_on_metered = true   # Flatrate\n\n[usb]\n")
+    code, st, out = e["run"]()
+    assert code == 0 and st["result"] == "updated" and st["commit"] == v3, out
+
+
+def test_unmetered_or_unknown_updates_as_before(env):
+    e = env
+    # nicht getaktet -> wie bisher
+    v2 = e["publish"]("v2")
+    e["state"].write_text(json.dumps({"idle_for": 3600, "metered": False, "online": True}))
+    code, st, out = e["run"]()
+    assert st["result"] == "updated" and st["commit"] == v2, out
+    # Feld fehlt oder ist kein klares "true" (älterer Core) -> wie bisher
+    for n, idle in enumerate(({"idle_for": 3600}, {"idle_for": 3600, "metered": None},
+                              {"idle_for": 3600, "metered": "unknown"})):
+        v = e["publish"](f"v{n + 3}")
+        e["state"].write_text(json.dumps(idle))
+        code, st, out = e["run"]()
+        assert st["result"] == "updated" and st["commit"] == v, (idle, out)
+    # getaktet UND gerade in Benutzung -> es wird gewartet (der Hotspot ist der dauerhaftere Grund)
+    e["publish"]("v9")
+    e["state"].write_text(json.dumps({"idle_for": 10, "metered": True}))
+    code, st, out = e["run"]()
+    assert st["result"] == "waiting" and "Handy-Hotspot" in st["message"], out
+    e["state"].write_text(json.dumps({"idle_for": 10, "metered": False}))
+    code, st, out = e["run"]()
+    assert st["result"] == "waiting" and "5 Minuten" in st["message"], out

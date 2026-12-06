@@ -759,6 +759,7 @@ function initTimer() {
 /* --- System -------------------------------------------------------------------- */
 const EXAMPLES = ["Spiel Deutschlandfunk", "Spiel Musik", "Lauter", "Lautstärke auf dreißig",
   "Nächstes Lied", "Stopp", "Wie spät ist es", "Wie wird das Wetter", "Timer fünf Minuten", "Was läuft"];
+function fmtGb(b) { return `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`; }
 function fmtUptime(s) { if (s == null) return "–"; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
 async function loadSystem() {
   let info;
@@ -770,6 +771,7 @@ async function loadSystem() {
     ["Stromversorgung", throttled == null ? "–" : throttled === "0x0" ? "OK" : `Warnung (${throttled})`, throttled && throttled !== "0x0"],
     ["IP-Adresse", info.ip || "–"],
     ["Laufzeit", fmtUptime(info.uptime)],
+    ["Speicher", info.disk ? `${fmtGb(info.disk.free)} frei von ${fmtGb(info.disk.total)}` : "–", info.disk && info.disk.free < 2e9],
     ["Sprachausgabe", info.tts ? "bereit" : "nicht installiert", !info.tts],
     ["Version", info.version + (info.demo ? " (Demo)" : "")],
   ];

@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import socket
 import time
 from collections import OrderedDict
@@ -331,6 +332,13 @@ class Soundpi:
             info["uptime"] = float(Path("/proc/uptime").read_text().split()[0])
         except (OSError, ValueError):
             info["uptime"] = None
+        # Speicherplatz des Datenträgers, auf dem die Musik liegt (alles lokal: Musik, Streaming-Daten)
+        music_dir = self.cfg.get("mpd", {}).get("music_dir") or "/srv/soundpi/music"
+        try:
+            usage = shutil.disk_usage(music_dir if os.path.isdir(music_dir) else "/")
+            info["disk"] = {"total": usage.total, "free": usage.free, "path": music_dir}
+        except OSError:
+            info["disk"] = None
         services = {}
         for svc in SERVICES:
             code, out = await run("systemctl", "is-active", svc, timeout=3)

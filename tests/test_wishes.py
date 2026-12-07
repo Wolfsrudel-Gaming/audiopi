@@ -47,13 +47,16 @@ def test_wish_flow(env):
         # Zustand für Display und Beamer
         st = await (await c.get("/api/state")).json()
         assert st["wishes"]["open"] == 2 and st["wishes"]["latest"][0]["text"] == "Irgendwas Unbekanntes"
-        assert st["wishes"]["latest"][1] == {"text": "nachtzug", "name": "Anna"}
+        assert st["wishes"]["latest"][1] == {"text": "nachtzug", "name": "Anna"} and st["wishes"]["top"] is None
         assert st["screen"]["wishes"] is True
         pub = await (await c.get("/api/wish")).json()
         assert [i["name"] for i in pub["items"]] == ["B" * 30, "Anna"] and "by" not in pub["items"][0]
+        assert pub["items"][1]["match"] == {"title": "Nachtzug", "artist": "Lena Sommer", "where": "Bibliothek"}
+        assert pub["items"][0]["match"] is None and pub["items"][0]["votes"] == 0
         # Gastgeber: volle Liste, einreihen, erledigen, löschen
         full = await (await c.get("/api/wishes")).json()
         assert full["open"] == 2 and full["items"][1]["matches"][0]["file"] == "Lena Sommer/Fernweh/Nachtzug.flac"
+        assert full["items"][1]["matches"][0]["source"] == "library" and "voters" not in full["items"][1]
         wid = full["items"][1]["id"]
         r = await (await c.post(f"/api/wishes/{wid}/queue", json={})).json()
         assert r["status"] == "queued" and sp.player.library.queued == ["Lena Sommer/Fernweh/Nachtzug.flac"]
@@ -163,3 +166,78 @@ def test_mpd_search_without_playing(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+def test_wish_streaming_match_and_votes(env):
+    c, loop, sp, tmp = env
+    w = sp.wishes
+
+    async def go():
+        # Streaming-Treffer (Demo: feste Tidal/Spotify-Titel) – Einreihen über die Warteschlange
+        r = await (await c.post("/api/wish", json={"text": "bohemian", "name": "Tom"})).json()
+        assert r["matches"] == 1 and r["match"] == {"title": "Bohemian Rhapsody", "artist": "Queen", "where": "Tidal"}
+        wid = r["id"]
+        full = await (await c.get("/api/wishes")).json()
+        m = full["items"][0]["matches"][0]
+        assert m["uri"] == "demo://track/1" and m["source"] == "streaming" and m["service"] == "tidal"
+        # Bibliothek vor Streaming, wenn beides passt
+        w._last_by.clear()
+        r = await (await c.post("/api/wish", json={"text": "queen"})).json()
+        full = await (await c.get("/api/wishes")).json()
+        assert [x["source"] for x in full["items"][0]["matches"]] == ["streaming", "streaming"]
+        other = full["items"][0]["id"]
+        # Stimmen: je Absender einmal, nur für offene Wünsche
+        v = await (await c.post(f"/api/wish/{wid}/vote")).json()
+        assert v == {"ok": True, "counted": True, "votes": 1}
+        v = await (await c.post(f"/api/wish/{wid}/vote")).json()
+        assert v["counted"] is False and v["votes"] == 1
+        assert (await c.post("/api/wish/nope/vote")).status == 404
+        st = await (await c.get("/api/state")).json()
+        assert st["wishes"]["top"] == {"text": "bohemian", "name": "Tom", "votes": 1}
+        pub = await (await c.get("/api/wish")).json()
+        assert {i["id"]: i["votes"] for i in pub["items"]} == {wid: 1, other: 0}
+        assert json.loads((tmp / "wishes.json").read_text())["items"][-2]["votes"] == 1
+        # Einreihen des Streaming-Treffers: Demo-Warteschlange bekommt die URI
+        r = await (await c.post(f"/api/wishes/{wid}/queue", json={})).json()
+        assert r["status"] == "queued" and r["uri"] == "demo://track/1" and "voters" not in r
+        assert sp.player.library.queued[-1] == "Bohemian Rhapsody – Queen"
+        # gezielt zweiten Treffer wählen
+        r = await (await c.post(f"/api/wishes/{other}/queue", json={"uri": "demo://track/2"})).json()
+        assert r["uri"] == "demo://track/2"
+        # eingereihte Wünsche bekommen keine Stimmen mehr, geschlossen → 403
+        assert (await (await c.post(f"/api/wish/{other}/vote")).json())["counted"] is False
+        await c.post("/api/wishes/settings", json={"enabled": False})
+        assert (await c.post(f"/api/wish/{wid}/vote")).status == 403
+        assert sp.state()["wishes"]["top"] is None   # keine offenen mehr
+
+    loop.run_until_complete(go())
+
+
+def test_wish_queue_streaming_without_ma(tmp_path):
+    """Ohne Demo und ohne verbundenen Music Assistant ist Einreihen eines Streaming-Treffers ein klarer Fehler."""
+    import asyncio as aio
+    from soundpi.wishes import Wishes
+
+    class Lib:
+        async def search(self, text, limit=3):
+            return []
+
+    class App:
+        demo = False
+        streaming = None
+        cfg = {"general": {"data_dir": str(tmp_path), "name": "Soundpi"}}
+
+        def changed(self):
+            pass
+
+        class player:
+            library = Lib()
+
+    w = Wishes(App())
+    item = aio.run(w.add("irgendwas", "", "1.2.3.4"))
+    assert item["matches"] == []
+    with pytest.raises(ValueError):
+        aio.run(w.queue(item["id"]))
+    item["matches"] = [{"uri": "tidal://track/1", "title": "x", "source": "streaming"}]
+    with pytest.raises(ValueError, match="nicht verbunden"):
+        aio.run(w.queue(item["id"]))

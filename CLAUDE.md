@@ -270,7 +270,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   Gäste: `GET/POST /api/wish` (öffentlich; 403 geschlossen, 429 Ratenbegrenzung 15 s je sha1(Absender-IP+UA),
   400 zu kurz), `GET /api/wish/qr.svg` (segno, URL = Hotspot > `system_info().url` > `hostname.local:port`).
   Treffer über `Source.search(text, limit)` (MPD `search title|artist|any|file`, Demo-Quelle nach Titel/Interpret),
-  `*.karaoke.*` ausgenommen. Gastgeber: `GET /api/wishes`, `POST /api/wishes/settings|clear|{id}/queue|{id}/status`,
+  `*.karaoke.*` ausgenommen, danach Streaming: `MusicAssistantSource.search_tracks(text, limit)` (nur Titel, Dienst-
+  Rang aus der Config; Demo: `wishes.DEMO_TRACKS`); Match-Felder `source` library|streaming, `file` oder `uri`,
+  `service_label`. Einreihen: Bibliothek → `Sidecar.play(enqueue)`, Streaming → `ma.play_uri(uri, option="next")`
+  (`player_queues/play_media option=next`; Demo: lesbarer Eintrag in `queued`). Stimmen: `POST /api/wish/{id}/vote`
+  (je sha1(Absender) einmal, nur offene Wünsche, `voters` nie nach außen – `host_view()`), `brief()["top"]` =
+  offener Wunsch mit den meisten Stimmen (Beamer-Ecke zeigt ihn im Wechsel), Gäste-/Display-Liste nach Stimmen. Gastgeber: `GET /api/wishes`, `POST /api/wishes/settings|clear|{id}/queue|{id}/status`,
   `DELETE /api/wishes/{id}`; Einreihen = `Sidecar.play(file, enqueue=True)`. `state.wishes = brief()` (open, total,
   latest 3 offene), Display-Knopf `#lib-wishes` mit Zähler + Dialog `#wish-dialog`; Beamer `#wishbox` (QR + letzter
   Wunsch im Wechsel), ausblendbar über `screen.json → wishes`.
@@ -426,6 +431,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Wunschbox: Gäste-Seite `/wish` per QR-Code (Beamer-Ecke, Dialog Musik → Wünsche), Treffer aus der Bibliothek,
       Einreihen/Erledigt am Display, Ratenbegrenzung, Hotspot-Adresse (2026-12-07; pytest inkl. MPD-Dateinamensuche
       gegen echten mpd, Handy-/Touch-/Beamer-Ansicht in Chromium)
+- [x] Wunschbox mit Streaming (Tidal/Spotify über Music Assistant: Titelsuche + Einreihen hinter den laufenden Titel)
+      und Stimmen (👍 je Handy, Top-Wunsch auf dem Beamer, Sortierung) (2026-12-07; pytest gegen nachgebauten MA-Server
+      und Demo, Handy/Touch/Beamer in Chromium). Offen auf echter Hardware: `option=next` bei MA 2.10 mit Squeezelite
 - [x] Party-Modus (ein Schalter für Beamer, Auto-DJ, Wunschbox; Rückstellung), Beamer-Boost „Kleiner Beamer“ +
       Farbschema Kontrast, Energie-Kurve aus Sidecars (Aufbau/Drop), Kinder-Ruhebild auf dem Beamer (2026-12-07;
       pytest, Beamer-Ansichten 1920×1080 und Touch 1024×600 in Chromium)

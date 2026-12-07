@@ -20,6 +20,13 @@ from .appkeys import SOUNDPI
 log = logging.getLogger(__name__)
 
 WISH_MAX = 200
+# Streaming-Treffer in der Demo (ohne Music Assistant)
+DEMO_TRACKS = [
+    {"uri": "demo://track/1", "title": "Bohemian Rhapsody", "artist": "Queen", "service": "tidal", "service_label": "Tidal"},
+    {"uri": "demo://track/2", "title": "Dancing Queen", "artist": "ABBA", "service": "tidal", "service_label": "Tidal"},
+    {"uri": "demo://track/3", "title": "Blinding Lights", "artist": "The Weeknd", "service": "spotify",
+     "service_label": "Spotify"},
+]
 RATE_SECONDS = 15
 TEXT_MAX = 120
 NAME_MAX = 30
@@ -59,16 +66,20 @@ class Wishes:
     def brief(self) -> dict:
         """Für jede Zustandsmeldung: Zähler + die letzten offenen Wünsche (für Beamer und Display)."""
         open_items = [i for i in self.items if i.get("status") == "open"]
+        top = max(open_items, key=lambda i: (i.get("votes", 0), i.get("at", 0)), default=None)
         return {**self.settings, "open": len(open_items), "total": len(self.items),
-                "latest": [{"text": i["text"], "name": i.get("name", "")} for i in open_items[-3:]][::-1]}
+                "latest": [{"text": i["text"], "name": i.get("name", "")} for i in open_items[-3:]][::-1],
+                "top": {"text": top["text"], "name": top.get("name", ""), "votes": top["votes"]}
+                if top and top.get("votes") else None}
 
     def public_list(self, limit: int = 20) -> list[dict]:
         """Für die Gäste-Seite: ohne Absender-Kennung."""
         return [{"id": i["id"], "text": i["text"], "name": i.get("name", ""), "status": i.get("status", "open"),
-                 "at": i.get("at", 0)} for i in self.items[-limit:]][::-1]
+                 "at": i.get("at", 0), "votes": i.get("votes", 0),
+                 "match": _public_match(i)} for i in self.items[-limit:]][::-1]
 
     def full_list(self) -> list[dict]:
-        return [dict(i) for i in self.items][::-1]
+        return [host_view(i) for i in self.items][::-1]
 
     def find(self, wid: str) -> dict | None:
         return next((i for i in self.items if i["id"] == wid), None)
@@ -97,38 +108,93 @@ class Wishes:
             raise TimeoutError(f"Bitte kurz warten – ein Wunsch alle {RATE_SECONDS} Sekunden.")
         self._last_by[key] = now
         item = {"id": uuid.uuid4().hex[:10], "text": text, "name": name, "at": now, "status": "open",
-                "by": key, "matches": await self._search(text)}
+                "by": key, "matches": await self._search(text), "votes": 0, "voters": []}
         self.items.append(item)
         del self.items[:-WISH_MAX]
         self._save()
         self.app.changed()
         return item
 
-    async def _search(self, text: str, limit: int = 3) -> list[dict]:
-        lib = self.app.player.library
-        if not lib or not hasattr(lib, "search"):
-            return []
-        try:
-            return (await lib.search(text, limit))[:limit]
-        except (ConnectionError, OSError) as exc:
-            log.debug("Wunsch-Suche: %s", exc)
-            return []
-
-    # -- Gastgeber ----------------------------------------------------------------------------
-    async def queue(self, wid: str, file: str | None = None) -> dict:
+    def vote(self, wid: str, sender: str) -> tuple[dict, bool]:
+        """Stimme für einen Wunsch (je Absender einmal). Liefert (Wunsch, neu gezählt?)."""
+        if not self.settings["enabled"]:
+            raise PermissionError("Die Wunschbox ist gerade geschlossen.")
         item = self.find(wid)
         if not item:
             raise KeyError(wid)
-        file = file or (item["matches"][0]["file"] if item.get("matches") else None)
-        if not file:
-            raise ValueError("Kein passender Titel in der Bibliothek.")
-        if not await self.app.sidecar.play(file, enqueue=True):
-            raise ValueError("Einreihen hat nicht geklappt.")
+        key = hashlib.sha1(str(sender).encode()).hexdigest()[:12]
+        voters = item.setdefault("voters", [])
+        if key in voters or item.get("status") != "open":
+            return item, False
+        voters.append(key)
+        item["votes"] = len(voters)
+        self._save()
+        self.app.changed()
+        return item, True
+
+    async def _search(self, text: str, limit: int = 3) -> list[dict]:
+        """Erst die eigene Bibliothek, dann Streaming (Music Assistant: Tidal/Spotify/…), je bis `limit`."""
+        out: list[dict] = []
+        lib = self.app.player.library
+        if lib and hasattr(lib, "search"):
+            try:
+                out += [{**m, "source": "library"} for m in (await lib.search(text, limit))[:limit]]
+            except (ConnectionError, OSError) as exc:
+                log.debug("Wunsch-Suche Bibliothek: %s", exc)
+        if self.app.demo:
+            q = text.lower()
+            out += [{**t, "source": "streaming"} for t in DEMO_TRACKS
+                    if q in t["title"].lower() or q in t["artist"].lower()][:limit]
+            return out
+        ma = getattr(self.app, "streaming", None)
+        if ma is not None and getattr(ma, "connected", False):
+            try:
+                out += (await ma.search_tracks(text, limit))[:limit]
+            except Exception as exc:   # MA antwortet nicht: nur Bibliothekstreffer
+                log.debug("Wunsch-Suche Streaming: %s", exc)
+        return out
+
+    # -- Gastgeber ----------------------------------------------------------------------------
+    async def queue(self, wid: str, file: str | None = None, uri: str | None = None) -> dict:
+        """Treffer hinter den laufenden Titel: Bibliothek über MPD (addid +0), Streaming über Music Assistant
+        (play_media option=next)."""
+        item = self.find(wid)
+        if not item:
+            raise KeyError(wid)
+        matches = item.get("matches") or []
+        match = next((m for m in matches if (file and m.get("file") == file) or (uri and m.get("uri") == uri)), None)
+        if match is None and not file and not uri:
+            match = matches[0] if matches else None
+        if match is None and file:
+            match = {"file": file, "source": "library"}
+        if match is None:
+            raise ValueError("Kein passender Titel gefunden.")
+        if match.get("uri"):
+            await self._queue_streaming(match["uri"], f"{match.get('title') or match['uri']}"
+                                        + (f" – {match['artist']}" if match.get("artist") else ""))
+            item["uri"] = match["uri"]
+        else:
+            if not await self.app.sidecar.play(match["file"], enqueue=True):
+                raise ValueError("Einreihen hat nicht geklappt.")
+            item["file"] = match["file"]
         item["status"] = "queued"
-        item["file"] = file
         self._save()
         self.app.changed()
         return item
+
+    async def _queue_streaming(self, uri: str, label: str = "") -> None:
+        if self.app.demo:   # Demo-Quelle kennt keine Streaming-URIs: lesbarer Eintrag in der Warteschlange
+            lib = self.app.player.library
+            if lib and hasattr(lib, "play_file"):
+                await lib.play_file(label or uri, enqueue=True)
+            return
+        ma = getattr(self.app, "streaming", None)
+        if ma is None or not getattr(ma, "connected", False):
+            raise ValueError("Streaming (Music Assistant) ist nicht verbunden.")
+        try:
+            await ma.play_uri(uri, option="next")
+        except (ConnectionError, OSError) as exc:
+            raise ValueError(f"Einreihen über Music Assistant hat nicht geklappt: {exc}")
 
     def set_status(self, wid: str, status: str) -> dict:
         item = self.find(wid)
@@ -160,6 +226,20 @@ class Wishes:
         self._save()
         self.app.changed()
         return dict(self.settings)
+
+
+def host_view(item: dict) -> dict:
+    """Wunsch für das Display: ohne Absender-Kennungen."""
+    return {k: v for k, v in item.items() if k not in ("voters", "by")}
+
+
+def _public_match(item: dict) -> dict | None:
+    """Erster Treffer für die Gäste-Seite: Titel, Interpret, Quelle (ohne Dateinamen/URIs)."""
+    m = (item.get("matches") or [None])[0]
+    if not m:
+        return None
+    return {"title": m.get("title", ""), "artist": m.get("artist", ""),
+            "where": m.get("service_label") or ("Bibliothek" if m.get("source") == "library" else "")}
 
 
 # -- HTTP ----------------------------------------------------------------------------------------
@@ -201,7 +281,19 @@ async def wish_add(request):
         raise web.HTTPTooManyRequests(text=str(exc))
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc))
-    return web.json_response({"ok": True, "id": item["id"], "matches": len(item["matches"])})
+    return web.json_response({"ok": True, "id": item["id"], "matches": len(item["matches"]),
+                              "match": _public_match(item)})
+
+
+@routes.post("/api/wish/{wid}/vote")
+async def wish_vote(request):
+    try:
+        item, counted = _w(request).vote(request.match_info["wid"], _sender(request))
+    except PermissionError as exc:
+        raise web.HTTPForbidden(text=str(exc))
+    except KeyError:
+        raise web.HTTPNotFound(text="Wunsch nicht gefunden")
+    return web.json_response({"ok": True, "counted": counted, "votes": item.get("votes", 0)})
 
 
 @routes.get("/api/wish/qr.svg")
@@ -251,12 +343,12 @@ async def wishes_queue(request):
     except ValueError:
         data = {}
     try:
-        item = await _w(request).queue(request.match_info["wid"], data.get("file"))
+        item = await _w(request).queue(request.match_info["wid"], data.get("file"), data.get("uri"))
     except KeyError:
         raise web.HTTPNotFound(text="Wunsch nicht gefunden")
     except ValueError as exc:
         raise web.HTTPBadRequest(text=str(exc))
-    return web.json_response(item)
+    return web.json_response(host_view(item))
 
 
 @routes.post("/api/wishes/{wid}/status")
@@ -266,7 +358,7 @@ async def wishes_status(request):
     except ValueError:
         data = {}
     try:
-        return web.json_response(_w(request).set_status(request.match_info["wid"], str(data.get("status", "done"))))
+        return web.json_response(host_view(_w(request).set_status(request.match_info["wid"], str(data.get("status", "done")))))
     except KeyError:
         raise web.HTTPNotFound(text="Wunsch nicht gefunden")
     except ValueError:

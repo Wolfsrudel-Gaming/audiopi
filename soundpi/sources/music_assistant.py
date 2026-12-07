@@ -199,10 +199,11 @@ class MusicAssistantSource(Source):
     async def stop(self) -> None:
         await self._cmd("players/cmd/stop", player_id=self.player_id)
 
-    async def play_uri(self, uri: str, shuffle: bool | None = None) -> None:
+    async def play_uri(self, uri: str, shuffle: bool | None = None, option: str = "replace") -> None:
+        """option: replace (sofort), next (hinter den laufenden Titel), add (ans Ende der Warteschlange)."""
         if not self._player():
             raise ConnectionError("Music Assistant nicht verbunden")
-        args = {"queue_id": self.player_id, "media": uri, "option": "replace"}
+        args = {"queue_id": self.player_id, "media": uri, "option": option}
         if shuffle is not None:
             args["shuffle"] = shuffle
         await self._cmd("player_queues/play_media", **args)
@@ -238,6 +239,19 @@ class MusicAssistantSource(Source):
         out = []
         for key in ("artists", "playlists", "albums", "tracks"):
             out += [self._as_dict(i) for i in res.get(key) or [] if self._wanted(i, service)]
+        return out
+
+    async def search_tracks(self, text: str, limit: int = 3) -> list[dict]:
+        """Nur Titel, für die Wunschbox: [{uri, title, artist, service, service_label, image, source}]."""
+        res = await self._search(text, max(limit, 5))
+        rank = {s: n for n, s in enumerate(self.services)}
+        tracks = sorted(res.get("tracks") or [],
+                        key=lambda i: min([rank.get(s, 99) for s in item_services(i)] or [99]))
+        out = []
+        for t in tracks[:limit]:
+            d = self._as_dict(t)
+            out.append({"uri": d["uri"], "title": d["name"], "artist": d["subtitle"], "service": d["service"],
+                        "service_label": d["service_label"], "image": d["image"], "source": "streaming"})
         return out
 
     async def library(self, kind: str, limit: int = 120) -> list[dict]:

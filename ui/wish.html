@@ -31,6 +31,11 @@
     .st { font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 9px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
     .st.queued { background: #1f3b36; color: var(--accent); }
     .st.done { opacity: .6; }
+    li .right { display: flex; align-items: center; gap: 8px; }
+    .vote { border: 0; border-radius: 10px; padding: 7px 11px; font: inherit; font-weight: 800; background: var(--panel-2); color: var(--text); }
+    .vote.voted { background: var(--accent); color: #0b0f14; }
+    .vote:disabled { opacity: .5; }
+    li i { display: block; font-style: normal; color: var(--accent); font-size: 13px; }
     .closed { background: #3a2a12; color: var(--warn); padding: 14px; border-radius: 12px; font-weight: 600; }
     footer { margin-top: 30px; color: var(--muted); font-size: 13px; text-align: center; }
   </style>
@@ -38,7 +43,7 @@
 <body>
 <main>
   <h1 id="title">Wunschbox</h1>
-  <p class="sub">Welches Lied soll laufen? Schreib es hier rein – der Gastgeber sieht es sofort.</p>
+  <p class="sub">Welches Lied soll laufen? Schreib es hier rein – der Gastgeber sieht es sofort. Mit 👍 stimmst du für Wünsche anderer.</p>
   <div class="now" id="now" hidden>Gerade läuft<b id="now-title"></b></div>
   <div class="closed" id="closed" hidden>Die Wunschbox ist gerade geschlossen.</div>
   <form id="form">
@@ -55,7 +60,8 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const LABEL = { open: "offen", queued: "eingereiht", done: "gespielt" };
-  try { $("#name").value = localStorage.getItem("soundpi-wish-name") || ""; } catch (e) { /* privat */ }
+  let voted = new Set();
+  try { $("#name").value = localStorage.getItem("soundpi-wish-name") || ""; voted = new Set(JSON.parse(localStorage.getItem("soundpi-wish-voted") || "[]")); } catch (e) { /* privat */ }
 
   async function refresh() {
     try {
@@ -66,8 +72,20 @@
       $("#form").hidden = !j.enabled;
       if (j.now && j.now.title) { $("#now").hidden = false; $("#now-title").textContent = j.now.artist ? `${j.now.title} – ${j.now.artist}` : j.now.title; }
       else $("#now").hidden = true;
-      $("#list").innerHTML = j.items.length ? j.items.map((i) => `<li><div><b>${esc(i.text)}</b><span>${esc(i.name || "Gast")}</span></div><span class="st ${i.status}">${LABEL[i.status] || i.status}</span></li>`).join("")
-        : `<li><span>Noch keine Wünsche – mach den Anfang!</span></li>`;
+      const items = [...j.items].sort((a, b) => (a.status === "open") !== (b.status === "open") ? (a.status === "open" ? -1 : 1) : (b.votes - a.votes) || (b.at - a.at));
+      $("#list").innerHTML = items.length ? items.map((i) => {
+        const hit = i.match ? `<i>${esc(i.match.title)}${i.match.artist ? " – " + esc(i.match.artist) : ""}${i.match.where ? " · " + esc(i.match.where) : ""}</i>` : "";
+        const vote = i.status === "open" ? `<button class="vote ${voted.has(i.id) ? "voted" : ""}" data-id="${esc(i.id)}" ${j.enabled ? "" : "disabled"}>👍 ${i.votes || 0}</button>` : (i.votes ? `<span>👍 ${i.votes}</span>` : "");
+        return `<li><div><b>${esc(i.text)}</b><span>${esc(i.name || "Gast")}</span>${hit}</div><div class="right">${vote}<span class="st ${i.status}">${LABEL[i.status] || i.status}</span></div></li>`;
+      }).join("") : `<li><span>Noch keine Wünsche – mach den Anfang!</span></li>`;
+      document.querySelectorAll(".vote").forEach((b) => b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const r = await fetch(`/api/wish/${b.dataset.id}/vote`, { method: "POST" });
+          if (r.ok) { voted.add(b.dataset.id); try { localStorage.setItem("soundpi-wish-voted", JSON.stringify([...voted])); } catch (e) { /* privat */ } }
+        } catch (e) { /* offline */ }
+        refresh();
+      });
     } catch (e) { /* kurz offline */ }
   }
 
@@ -82,7 +100,8 @@
       if (!r.ok) throw new Error(await r.text());
       const j = await r.json();
       msg.className = "msg ok";
-      msg.textContent = j.matches ? `Danke${name ? ", " + name : ""}! Der Titel ist in der Bibliothek – der Gastgeber kann ihn direkt einreihen.`
+      const m = j.match;
+      msg.textContent = m ? `Danke${name ? ", " + name : ""}! Gefunden: ${m.title}${m.artist ? " – " + m.artist : ""}${m.where ? " (" + m.where + ")" : ""} – der Gastgeber kann ihn direkt einreihen.`
         : `Danke${name ? ", " + name : ""}! Dein Wunsch ist angekommen.`;
       $("#text").value = "";
       refresh();

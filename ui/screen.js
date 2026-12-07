@@ -104,7 +104,9 @@ function renderWishbox() {
   const img = $("#wish-qr");
   if (!img.dataset.loaded) { img.dataset.loaded = "1"; img.src = "/api/wish/qr.svg"; img.onerror = () => { img.style.display = "none"; }; }
   const latest = w.latest || [];
-  const pick = latest.length ? latest[wishTick++ % latest.length] : null;
+  const tick = wishTick++;
+  if (w.top && tick % 2 === 0) { $("#wish-latest").textContent = `Top-Wunsch: ${w.top.text} · 👍 ${w.top.votes}`; return; }
+  const pick = latest.length ? latest[tick % latest.length] : null;
   $("#wish-latest").textContent = pick ? `Wunsch: ${pick.text}${pick.name ? ` (${pick.name})` : ""}` : (w.open ? `${w.open} Wünsche` : "");
 }
 function lyricsVisible(mode) {

@@ -124,8 +124,9 @@ Drei Wege (alle dieselbe Seite):
 | C: Browser des Beamers/Fernsehers | Adresse öffnen, `f` = Vollbild. |
 
 - **Wunschbox:** QR-Code unten links auf dem Beamer → Gäste-Seite `/wish` (Name + Titel, ohne App), Treffer
-  aus der Bibliothek, am Display **Musik → Wünsche** mit Einreihen/Erledigt; Beamer zeigt die letzten
-  offenen Wünsche im Wechsel. 15 s Sperre je Handy, Wunschbox schließbar.
+  aus der Bibliothek **und von Tidal/Spotify über Music Assistant**, am Display **Musik → Wünsche** mit
+  Einreihen (MPD bzw. MA-Warteschlange)/Erledigt; Gäste stimmen mit 👍, Beamer zeigt Top-Wunsch und die
+  letzten offenen Wünsche im Wechsel. 15 s Sperre je Handy, Wunschbox schließbar.
 
 - **Party-Modus:** ein Schalter (Pille unter Jetzt, Beamer-Karte, Sprache) für Beamer (Cover/Visualisierung im
   Wechsel, Visualisierungen rotieren, Intensität 1,4), Auto-DJ und Wunschbox; „beenden“ stellt alles zurück.

@@ -290,12 +290,15 @@ async function loadWishes() {
   qr.classList.toggle("hidden", !d.url);
   $("#wish-toggle").textContent = d.enabled ? "Wunschbox schließen" : "Wunschbox öffnen";
   if (!d.items.length) { list.innerHTML = `<div class="empty">Noch keine Wünsche. Gäste scannen den QR-Code auf dem Beamer oder öffnen die Adresse oben.</div>`; return; }
-  list.innerHTML = d.items.map((w) => {
+  const items = [...d.items].sort((a, b) => (a.status === "open") !== (b.status === "open") ? (a.status === "open" ? -1 : 1) : ((b.votes || 0) - (a.votes || 0)) || (b.at - a.at));
+  list.innerHTML = items.map((w) => {
     const m = w.matches && w.matches[0];
     const when = new Date(w.at * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-    const sub = [w.name || "Gast", when, WISH_LABEL[w.status] || w.status, m ? `Treffer: ${m.title}${m.artist ? " – " + m.artist : ""}` : "kein Treffer in der Bibliothek"].join(" · ");
+    const where = m ? (m.service_label || (m.source === "library" ? "Bibliothek" : "")) : "";
+    const sub = [w.name || "Gast", when, WISH_LABEL[w.status] || w.status, w.votes ? `👍 ${w.votes}` : "",
+      m ? `Treffer: ${m.title}${m.artist ? " – " + m.artist : ""}${where ? " (" + where + ")" : ""}` : "kein Treffer (Bibliothek, Streaming)"].filter(Boolean).join(" · ");
     const acts = [];
-    if (m && w.status === "open") acts.push(`<button class="accent" data-act="queue">Einreihen</button>`);
+    if (m && w.status === "open") acts.push(`<button class="accent" data-act="queue">${m.uri ? `Einreihen (${where || "Streaming"})` : "Einreihen"}</button>`);
     if (w.status !== "done") acts.push(`<button data-act="done">Erledigt</button>`);
     acts.push(`<button data-act="delete">✕</button>`);
     return `<div class="wish ${w.status}" data-id="${esc(w.id)}"><div><b>${esc(w.text)}</b><small>${esc(sub)}</small></div><div class="acts">${acts.join("")}</div></div>`;

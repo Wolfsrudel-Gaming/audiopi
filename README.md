@@ -230,9 +230,13 @@ Drei Wege zum Beamer:
 Auf einer Party scannen Gäste den QR-Code auf dem Beamer (Ecke unten links) oder im Dialog
 **Musik → Wünsche** und landen auf `http://<name>.local:8080/wish`: eine kleine Handy-Seite mit Name
 (optional) und Titel/Interpret, ohne Anmeldung und ohne App. Der Pi sucht sofort in der Bibliothek
-(Titel, Interpret, Dateiname) und meldet, ob der Titel da ist. Am Touch-Display zeigt der Knopf
+(Titel, Interpret, Dateiname) **und bei Music Assistant** (Tidal, Spotify, YouTube Music – sobald die Konten
+verbunden sind) und meldet dem Gast, was gefunden wurde („Bohemian Rhapsody – Queen (Tidal)“). Gäste
+stimmen mit 👍 für Wünsche anderer (je Handy eine Stimme), der Beamer zeigt den Top-Wunsch, das Display
+sortiert nach Stimmen. Am Touch-Display zeigt der Knopf
 **Wünsche** die Zahl der offenen Wünsche; im Dialog gibt es je Wunsch **Einreihen** (Treffer hinter den
-laufenden Titel, wie beim Auto-DJ), **Erledigt** und Löschen, dazu **Wunschbox schließen** (Gäste
+laufenden Titel: Bibliothek über MPD, Streaming über die Music-Assistant-Warteschlange – „Einreihen (Tidal)“),
+**Erledigt** und Löschen, dazu **Wunschbox schließen** (Gäste
 bekommen dann „gerade geschlossen“) und **Erledigte löschen**. Je Handy ist alle 15 s ein Wunsch möglich,
 höchstens 200 werden behalten (`/var/lib/soundpi/wishes.json`). Läuft der eigene Hotspot, zeigt der
 QR-Code dessen Adresse; der Beamer blendet die Ecke aus, wenn die Wunschbox geschlossen ist oder

@@ -131,6 +131,12 @@ def test_client_and_source(tmp_path):
 
         results = await src.search("queen", service="spotify")
         assert [(r["type"], r["service"]) for r in results] == [("artist", "spotify")]
+        # Wunschbox: nur Titel, Einreihen hinter den laufenden Titel
+        tracks = await src.search_tracks("bohemian")
+        assert tracks == [{"uri": "tidal://track/5", "title": "Bohemian Rhapsody", "artist": "Queen", "service": "tidal",
+                           "service_label": "Tidal", "image": None, "source": "streaming"}]
+        await src.play_uri("tidal://track/5", option="next")
+        assert log[-1] == ("player_queues/play_media", {"queue_id": "sq1", "media": "tidal://track/5", "option": "next"})
 
         await src.pause()
         await asyncio.sleep(0.1)

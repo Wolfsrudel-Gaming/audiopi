@@ -23,14 +23,19 @@
 #                         Standard: an in den Profilen car und case, sonst aus.
 #      --multiroom ROLLE  off (Standard), server (Zentrale) oder client (Empfänger) – Snapcast
 #      --multiroom-server NAME   Name/IP der Zentrale für Empfänger (leer = automatisch finden)
-#      --no-voice         ohne Sprachsteuerung (kein Vosk/Piper/openWakeWord)
-#      --no-kiosk         keine Vollbild-Oberfläche beim Booten
+#      --full             Vollpaket nachrüsten: alle Bausteine installieren, Betriebsart bleibt
+#                         (auch nachträglich bei einer abgespeckten Installation; am Display:
+#                         System → Betriebsart → „Vollpaket nachrüsten“)
+#      --voice / --no-voice           Sprachsteuerung (Vosk/Piper/openWakeWord) an/aus
+#      --streaming / --no-streaming   Music Assistant (Spotify/Tidal/YouTube Music am Display) an/aus
+#      --tidal / --no-tidal           Tidal Connect (inoffiziell) an/aus
+#      --bluetooth / --no-bluetooth   Bluetooth (Empfang, Lautsprecher als Ausgang, Freisprechen) an/aus
+#      --kiosk / --no-kiosk           Vollbild-Oberfläche beim Booten an/aus
+#                         Die Bausteine merkt sich der Installer; ein späterer Aufruf (auch --update
+#                         und der Schalter am Display) kann sie einzeln dazu- oder abschalten.
 #      --no-boot-config   /boot/firmware/config.txt nicht anfassen
-#      --no-streaming     ohne Music Assistant (Spotify/Tidal/YouTube Music am Display)
 #      --ma-docker        Music Assistant in Docker statt in eigener Python-Umgebung (Standard ohne
 #                         Docker auf Trixie/64-Bit; Bookworm nimmt automatisch Docker)
-#      --no-tidal         ohne Tidal Connect (inoffiziell)
-#      --no-bluetooth     ohne Bluetooth (Empfang, Lautsprecher als Ausgang, Freisprechen)
 #      --no-auto-update   keine nächtlichen automatischen Updates
 #      --update           nicht-interaktives Update (vom Auto-Update genutzt): übernimmt die
 #                         Auswahl der Erstinstallation, ändert keine Boot-Dateien, startet nicht neu
@@ -55,6 +60,7 @@ PIPER_VOICE="de_DE-thorsten-medium"
 
 YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${SUDO_USER:-}"
 UPDATE=0; AUTO_UPDATE=1
+VOICE_CLI=""; KIOSK_CLI=""; STREAMING_CLI=""; TIDAL_CLI=""; BT_CLI=""; FULL_CLI=""   # Bausteine von der Kommandozeile
 PROFILE=""; DSP=""          # leer = aus der letzten Installation übernehmen bzw. Standard
 MULTIROOM=""; MR_SERVER=""
 MA_MODE=""                  # native | docker (leer = automatisch: native auf Trixie/aarch64)
@@ -65,7 +71,7 @@ CDSP_SHA256="d9a17092923ebfe5d20a770c6b6a7eb2268f9700f999bf604b9db09f518aca5a"
 TIDAL_REPO="https://github.com/GioF71/tidal-connect.git"
 TIDAL_COMMIT="05ea5d780df4496f1f071278cf967cff44a4cc9e"   # geprüfter Stand (2026-03-31)
 REBOOT_NEEDED=0
-declare -a RESULTS=()
+declare -a RESULTS=() WARNINGS=()
 
 # --- Ausgabe ------------------------------------------------------------------
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
@@ -73,7 +79,7 @@ else B=""; G=""; Y=""; R=""; C=""; N=""; fi
 step() { echo; echo "${B}${C}==> $*${N}"; }
 info() { echo "    $*"; }
 ok()   { echo "    ${G}✓${N} $*"; RESULTS+=("${G}✓${N} $*"); }
-warn() { echo "    ${Y}!${N} $*"; RESULTS+=("${Y}!${N} $*"); }
+warn() { echo "    ${Y}!${N} $*"; RESULTS+=("${Y}!${N} $*"); WARNINGS+=("$*"); }
 fail() { echo "${R}✗ $*${N}" >&2; exit 1; }
 
 confirm() {  # confirm "Frage" [j|n] [vorsichtig]  – "vorsichtig": bei --yes gilt die Vorgabe
@@ -103,13 +109,19 @@ put() {  # put <quelle> <ziel> [modus] – Backup + Installation, nur bei Änder
 while [ $# -gt 0 ]; do
   case "$1" in
     -y|--yes) YES=1 ;;
-    --no-voice) VOICE=0 ;;
-    --no-kiosk) KIOSK=0 ;;
+    --voice) VOICE=1; VOICE_CLI=1 ;;
+    --no-voice) VOICE=0; VOICE_CLI=0 ;;
+    --kiosk) KIOSK=1; KIOSK_CLI=1 ;;
+    --no-kiosk) KIOSK=0; KIOSK_CLI=0 ;;
     --no-boot-config) BOOTCFG=0 ;;
-    --no-streaming) STREAMING=0 ;;
+    --streaming) STREAMING=1; STREAMING_CLI=1 ;;
+    --no-streaming) STREAMING=0; STREAMING_CLI=0 ;;
     --ma-docker) MA_MODE=docker ;;
-    --no-tidal) TIDAL=0 ;;
-    --no-bluetooth) BT=0 ;;
+    --tidal) TIDAL=1; TIDAL_CLI=1 ;;
+    --no-tidal) TIDAL=0; TIDAL_CLI=0 ;;
+    --bluetooth) BT=1; BT_CLI=1 ;;
+    --no-bluetooth) BT=0; BT_CLI=0 ;;
+    --full) FULL_CLI=1 ;;
     --no-auto-update) AUTO_UPDATE=0 ;;
     --update) UPDATE=1; YES=1; BOOTCFG=0 ;;
     --user) TARGET_USER="$2"; shift ;;
@@ -137,6 +149,12 @@ if [ -f "$ETC/install.conf" ]; then
     # Auswahl der Erstinstallation übernehmen (z. B. Tidal Connect ja/nein)
     # shellcheck source=/dev/null
     . "$ETC/install.conf"
+    # … aber einzelne Bausteine lassen sich auch im Update dazu- oder abschalten (Schalter am Display)
+    [ -n "$VOICE_CLI" ] && VOICE="$VOICE_CLI"
+    [ -n "$KIOSK_CLI" ] && KIOSK="$KIOSK_CLI"
+    [ -n "$STREAMING_CLI" ] && STREAMING="$STREAMING_CLI"
+    [ -n "$TIDAL_CLI" ] && TIDAL="$TIDAL_CLI"
+    [ -n "$BT_CLI" ] && BT="$BT_CLI"
   fi
 fi
 [ "$UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ] && fail "--update geht erst nach einer normalen Installation (sudo ./install.sh)"
@@ -145,7 +163,18 @@ SAVED_PROFILE="$(saved PROFILE)"
 PROFILE="${PROFILE_CLI:-${SAVED_PROFILE:-home}}"
 case "$PROFILE" in home|car|case|satellite|full) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case, satellite oder full)" ;; esac
 # Vollpaket: einmal "full" installiert = alle Bausteine bleiben da, auch wenn die Betriebsart später wechselt
-FULL=0; { [ "$PROFILE" = full ] || [ "$(saved FULL)" = 1 ]; } && FULL=1
+FULL=0; { [ "$PROFILE" = full ] || [ "$FULL_CLI" = 1 ] || [ "$(saved FULL)" = 1 ]; } && FULL=1
+# Wird das Vollpaket gerade erst eingerichtet (Erstinstallation mit --profile full oder Nachrüsten mit --full),
+# gehen alle Bausteine an – außer die, die auf der Kommandozeile ausdrücklich abgeschaltet wurden
+FULL_NEW=0; [ "$FULL" = 1 ] && [ "$(saved FULL)" != 1 ] && FULL_NEW=1
+if [ "$FULL_NEW" = 1 ]; then
+  [ -z "$VOICE_CLI" ] && VOICE=1
+  [ -z "$STREAMING_CLI" ] && STREAMING=1
+  [ -z "$TIDAL_CLI" ] && TIDAL=1
+  [ -z "$BT_CLI" ] && BT=1
+fi
+# Bausteine ausdrücklich gewählt (Kommandozeile oder Vollpaket neu): Schalter auch in config.toml eintragen
+MODULES_CLI=0; { [ -n "$VOICE_CLI" ] || [ -n "$STREAMING_CLI" ] || [ -n "$TIDAL_CLI" ] || [ -n "$BT_CLI" ] || [ "$FULL_NEW" = 1 ]; } && MODULES_CLI=1
 SAVED_DSP="$(saved DSP)"
 if [ -n "$DSP_CLI" ]; then DSP="$DSP_CLI"
 elif [ -n "$SAVED_DSP" ] && [ "$PROFILE" = "${SAVED_PROFILE:-home}" ]; then DSP="$SAVED_DSP"
@@ -420,12 +449,16 @@ else
   ok "Einstellungen behalten: $ETC/config.toml (Vorlage: $TEMPLATE)"
 fi
 # Profil und Klangprozessor in der vorhandenen Datei eintragen (alles andere bleibt, wie es ist)
-if [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ]; then
+APPLY_MODULES=0; { [ "$UPDATE" = 0 ] || [ "$MODULES_CLI" = 1 ]; } && APPLY_MODULES=1
+if [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ] || [ "$MODULES_CLI" = 1 ]; then
   [ "$PROFILE_CHANGED" = 1 ] && backup "$ETC/config.toml"
-  python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" <<'PY'
+  python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" \
+    "$APPLY_MODULES" "$VOICE" "$STREAMING" "$BT" <<'PY'
 import re, sys
 path, profile, dsp = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 multiroom, mr_server = sys.argv[4], sys.argv[5]
+apply_modules = sys.argv[6] == "1"
+modules = {"voice": sys.argv[7] == "1", "music_assistant": sys.argv[8] == "1", "bluetooth": sys.argv[9] == "1"}
 text = open(path, encoding="utf-8").read()
 
 
@@ -453,6 +486,10 @@ default_multiroom = "client" if profile == "satellite" else "off"
 if multiroom != default_multiroom or mr_server or re.search(r"(?m)^\[multiroom\]", new):
     new = set_key(new, "multiroom", "role", f'"{multiroom}"')
     new = set_key(new, "multiroom", "server", f'"{mr_server}"')
+if apply_modules:
+    # Bausteine an/aus: nur den Schalter "enabled" im jeweiligen Abschnitt anfassen
+    for section, on in modules.items():
+        new = set_key(new, section, "enabled", "true" if on else "false")
 if new != text:
     open(path, "w", encoding="utf-8").write(new)
 PY
@@ -650,7 +687,8 @@ EOF
 systemctl daemon-reload
 systemctl enable -q mpd shairport-sync soundpi-core soundpi-mixer
 dpkg -s raspotify >/dev/null 2>&1 && systemctl enable -q raspotify
-if [ "$VOICE" = 1 ]; then systemctl enable -q soundpi-voice; else systemctl disable -q soundpi-voice 2>/dev/null || true; fi
+if [ "$VOICE" = 1 ]; then systemctl enable -q soundpi-voice; else systemctl disable -q --now soundpi-voice 2>/dev/null || true; fi
+if [ "$BT" = 0 ]; then systemctl disable -q --now bluealsa bluealsa-aplay 2>/dev/null || true; fi
 if [ "$DSP" = 1 ] && [ -x /usr/local/bin/camilladsp ]; then
   systemctl enable -q soundpi-camilladsp
 else
@@ -921,6 +959,16 @@ $( [ "$PROFILE" = car ] && echo "  Einbau im Auto:        $REPO_DIR/docs/auto/RE
   Sofort-Updates (optional): im GitHub-Repo unter Settings → Secrets and variables → Actions
   das Secret SOUNDPI_NTFY_TOPIC = $UPDATE_TOPIC anlegen.
 EOF
+# Ergebnis für das Display (System → Betriebsart zeigt Warnungen und „Neustart nötig“)
+python3 - "$DATA/install.json" "$REBOOT_NEEDED" "$UPDATE" "$PROFILE" "$FULL" "${WARNINGS[@]}" <<'PY' || true
+import json, os, sys, time
+path, reboot, update, profile, full = sys.argv[1:6]
+data = {"finished": time.time(), "ok": True, "reboot_needed": reboot == "1", "update": update == "1",
+        "profile": profile, "full": full == "1", "warnings": sys.argv[6:]}
+json.dump(data, open(path + ".tmp", "w"), ensure_ascii=False)
+os.chmod(path + ".tmp", 0o644)
+os.replace(path + ".tmp", path)
+PY
 if [ "$REBOOT_NEEDED" = 1 ] && [ "$UPDATE" = 1 ]; then
   info "Neustart nötig – wird beim Update nicht automatisch ausgelöst"
 elif [ "$REBOOT_NEEDED" = 1 ]; then

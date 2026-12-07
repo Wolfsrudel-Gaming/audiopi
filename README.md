@@ -52,20 +52,32 @@ Rollen und Erweiterungen:
 | `sudo ./install.sh --multiroom server` | dieser Soundpi wird Multiroom-Zentrale (Snapcast) – [docs/multiroom](docs/multiroom/README.md) |
 | `sudo ./install.sh --profile satellite --multiroom-server soundpi.local` | Empfänger in einem weiteren Raum (zweiter Pi; ESP32-Variante siehe Doku) |
 | `sudo ./install.sh --profile full` | **Vollpaket:** alle Bausteine werden installiert (Klangprozessor, Fahrzeug-Dienst, Snapcast, Einmessen, Bluetooth-Ausgang, Freisprechen, Music Assistant). Die Betriebsart wird danach am Display gewählt – siehe unten |
+| `sudo ./install.sh --full` | eine vorhandene (abgespeckte) Installation zum Vollpaket nachrüsten, Betriebsart bleibt – geht auch am Display |
+| `sudo ./install.sh --tidal` / `--no-voice` … | einzelne Bausteine dazu- oder abschalten (`--voice`, `--streaming`, `--tidal`, `--bluetooth`, `--kiosk`, jeweils auch `--no-…`) – geht auch am Display |
 
 Die Auswahl wird in `/etc/soundpi/install.conf` gemerkt; ein erneuter Aufruf ohne Optionen ist
 ein Update mit denselben Einstellungen.
 
-### Betriebsart am Display wechseln
+### Betriebsart und Bausteine am Display – ohne SSH
 
 Unter **System → Betriebsart** lässt sich jederzeit zwischen *Zuhause*, *Auto*, *Koffer*,
 *Raum-Empfänger* und *Vollpaket* umschalten, der Klangprozessor ein- und ausschalten und die
-Multiroom-Rolle (aus / Zentrale / Empfänger) wählen. Dahinter läuft `install.sh --update` mit der
-neuen Auswahl als Hintergrund-Einheit `soundpi-mode` (Protokoll: `journalctl -u soundpi-mode`):
-Dienste und `/etc/asound.conf` werden umgestellt, der Core startet neu – ein bis zwei Minuten,
-die Musik stoppt kurz. Mit dem **Vollpaket** ist alles vorinstalliert; sonst lädt der Wechsel
-fehlende Pakete nach (Internet nötig). Boot-Dateien werden dabei nie angefasst; für das echte
-Autoradio (gpio-poweroff) einmal `sudo ./install.sh --profile car` von Hand ausführen.
+Multiroom-Rolle (aus / Zentrale / Empfänger) wählen. Darunter stehen die **Bausteine** mit je einem
+Schalter: Sprachsteuerung, Streaming (Music Assistant), Tidal Connect und Bluetooth. Einschalten
+lädt alles Fehlende nach (Pakete, Sprachmodelle, Music-Assistant-Umgebung – Internet nötig),
+Ausschalten stoppt nur die Dienste, Programmdateien bleiben. **„Vollpaket nachrüsten“** macht aus
+einer abgespeckten Installation in einem Rutsch das Vollpaket (bis zu 2 GB); danach ist jede
+Betriebsart sofort da.
+
+Dahinter läuft `install.sh --update` mit der neuen Auswahl als Hintergrund-Einheit `soundpi-mode`.
+Das Display zeigt währenddessen die letzten Zeilen des Installer-Protokolls
+(`/var/log/soundpi-install.log`, auch `journalctl -u soundpi-mode`), danach Hinweise des Laufs
+und – falls nötig – einen Knopf **„Jetzt neu starten“** (z. B. wenn die Loopback-Karte neue
+Parameter braucht). Dienste und `/etc/asound.conf` werden umgestellt, der Core startet neu – ein
+bis zwei Minuten (mit Nachladen länger), die Musik stoppt kurz. Boot-Dateien werden dabei nie
+angefasst; für das echte Autoradio (gpio-poweroff) einmal `sudo ./install.sh --profile car` von
+Hand ausführen. Neue Versionen des Programms kommen weiter über das automatische Update auf alle
+Geräte – die Bausteine, die ein Gerät gewählt hat, behält es dabei.
 
 ### Automatische Updates
 
@@ -311,7 +323,8 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Anruf erscheint nicht | Am Handy beim Soundpi „Anrufe/Telefonaudio“ erlauben; `bluealsa-cli list-pcms` muss `hfphf` zeigen; `dpkg -l ofono` darf nichts liefern (entfernen) |
 | Gespräch ohne Ton | `hciconfig hci0` → SCO-Zähler steigen? Sonst Bluetooth-Firmware/USB-Stick (billige CSR-Klone liefern kein SCO) – Plan B: Original-Dongle |
 | Music Assistant startet nicht (ohne Docker) | `journalctl -u soundpi-music-assistant -n 50`; `sudo /opt/soundpi/scripts/ma-native.sh check`; Ausweg `sudo ./install.sh --ma-docker` |
-| Betriebsart-Wechsel hängt | `journalctl -u soundpi-mode -n 80`; danach `sudo ./install.sh --update` von Hand |
+| Betriebsart-Wechsel oder Baustein hängt | Protokoll am Display (System → Betriebsart) oder `journalctl -u soundpi-mode -n 80`; danach `sudo ./install.sh --update` von Hand |
+| Baustein ist an, Dienst fehlt trotzdem | Schalter einmal aus und wieder an (lädt nach), oder `sudo ./install.sh --tidal` usw. mit Protokoll in `/var/log/soundpi-install.log` |
 | Überblick | `/opt/soundpi/scripts/status.sh` |
 
 ## Grenzen (bewusst)

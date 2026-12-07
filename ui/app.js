@@ -548,23 +548,39 @@ function initCall() {
 /* --- Betriebsart (System) ----------------------------------------------------------- */
 let modeInfo = null, modeSwitch = null, modeTimer = null;
 const MODE_SHORT = { home: "Zuhause", car: "Auto", case: "Koffer", satellite: "Raum-Empfänger", full: "Vollpaket" };
+const MODULES = [
+  ["voice", "Sprachsteuerung (offline)", "Weckwort „Hey Jarvis“, Befehle, Vorlesen – lädt ca. 150 MB Sprachmodelle"],
+  ["streaming", "Streaming: Music Assistant", "Spotify, Tidal, YouTube Music am Display – lädt ca. 1 GB"],
+  ["tidal", "Tidal Connect (inoffiziell)", "Soundpi in der Tidal-App als Gerät (Docker, ohne Titelanzeige)"],
+  ["bluetooth", "Bluetooth", "Empfang vom Handy, Lautsprecher als Ausgang, Freisprechen"],
+];
 function renderMode() {
   const card = $("#mode-card");
   if (!modeInfo) { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
-  const m = modeInfo, running = !!(modeSwitch && modeSwitch.running);
+  const m = modeInfo, running = !!(modeSwitch && modeSwitch.running), res = m.result || null;
+  $("#mode-modules").innerHTML = MODULES.map(([k, label, hint]) =>
+    `<div class="krow mod"><span>${label}<small>${esc(hint)}</small></span><button class="toggle ${m[k] ? "on" : ""}" data-module="${k}" role="switch" aria-checked="${!!m[k]}" ${running ? "disabled" : ""}><span></span></button></div>`).join("");
+  $("#mode-full").classList.toggle("hidden", !!m.full || m.switchable === false);
+  $("#mode-full").disabled = running;
+  $("#mode-reboot").classList.toggle("hidden", running || !(res && res.reboot_needed));
+  const logLines = running || (modeSwitch && modeSwitch.state === "failed") ? (modeSwitch.log || [])
+    : res && res.warnings && res.warnings.length ? res.warnings.map((w) => "! " + w) : [];
+  $("#mode-log").classList.toggle("hidden", !logLines.length);
+  $("#mode-log").textContent = logLines.join("\n");
   const modes = Object.keys(m.modes || MODE_SHORT);
   $("#mode-chips").innerHTML = modes.map((k) => `<button data-mode="${k}" class="${k === m.profile ? "on" : ""}" ${running ? "disabled" : ""} title="${esc((m.modes || {})[k] || "")}">${MODE_SHORT[k] || k}</button>`).join("");
   $("#mode-dsp").classList.toggle("on", !!m.dsp);
   $("#mode-dsp").disabled = running;
   $("#mode-mr").innerHTML = [["off", "aus"], ["server", "Zentrale"], ["client", "Empfänger"]].map(([k, l]) =>
     `<button data-mr="${k}" class="${k === m.multiroom ? "on" : ""}" ${running ? "disabled" : ""}>${l}</button>`).join("");
-  $("#mode-info").textContent = running ? "Betriebsart wird gewechselt – Dienste starten gleich neu, das dauert ein bis zwei Minuten …"
-    : modeSwitch && modeSwitch.state === "failed" ? "Der letzte Wechsel ist fehlgeschlagen – Protokoll: journalctl -u soundpi-mode"
-    : `${(m.modes || {})[m.profile] || m.profile}${m.full ? " · Vollpaket: alle Bausteine sind installiert." : ""}`;
+  const when = res && res.finished ? new Date(res.finished * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "";
+  $("#mode-info").textContent = running ? "Installation wird geändert – fehlende Bausteine werden geladen, Dienste starten neu. Das dauert je nach Umfang ein bis zehn Minuten …"
+    : modeSwitch && modeSwitch.state === "failed" ? "Die letzte Änderung ist fehlgeschlagen – Protokoll unten bzw. journalctl -u soundpi-mode"
+    : `${(m.modes || {})[m.profile] || m.profile}${m.full ? " · Vollpaket: alle Bausteine sind installiert." : ""}${when ? ` · zuletzt geändert ${when}` : ""}${res && res.reboot_needed ? " · Neustart nötig." : ""}`;
   $("#mode-note").textContent = m.switchable === false ? "Umschalten am Display ist nicht eingerichtet (Installer erneut ausführen)."
     : m.full ? "Umschalten dauert ein bis zwei Minuten; Musik stoppt dabei kurz."
-    : "Umschalten lädt fehlende Bausteine nach (Internet nötig) und dauert einige Minuten. Mit „Vollpaket“ ist alles vorinstalliert.";
+    : "Umschalten und Bausteine lädt der Pi selbst nach (Internet nötig). „Vollpaket nachrüsten“ holt alles auf einmal – danach ist jede Betriebsart sofort da.";
   clearTimeout(modeTimer);
   if (running) modeTimer = setTimeout(loadSystem, 5000);
 }
@@ -592,6 +608,19 @@ function initMode() {
     const l = { off: "aus", server: "Zentrale (verteilt Musik an weitere Räume, ca. 0,6 s Verzögerung)", client: "Empfänger" }[b.dataset.mr];
     await changeMode({ profile: modeInfo.profile, multiroom: b.dataset.mr }, `Multiroom auf „${l}“ stellen? Dienste starten neu.`);
   }));
+  $("#mode-modules").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-module]"); if (!b || !modeInfo) return;
+    const k = b.dataset.module, on = !modeInfo[k], [, label] = MODULES.find(([key]) => key === k) || [k, k];
+    await changeMode({ [k]: on }, on ? `„${label}“ dazuschalten? Fehlende Programme werden geladen (Internet nötig); Dienste starten neu.`
+      : `„${label}“ abschalten? Die Dienste werden gestoppt, Programmdateien bleiben; Dienste starten neu.`);
+  }));
+  $("#mode-full").onclick = safe(() => changeMode({ full: true },
+    "Vollpaket nachrüsten? Alle Bausteine (Sprache, Streaming, Tidal Connect, Bluetooth, Klangprozessor, Fahrzeug, Multiroom) werden geladen – bis zu 2 GB, dauert einige Minuten. Danach lässt sich jede Betriebsart hier sofort wählen."));
+  $("#mode-reboot").onclick = safe(async () => {
+    if (!(await confirmDialog("Soundpi jetzt neu starten? Die Änderung braucht einen Neustart."))) return;
+    await api("/api/system/reboot", {});
+    toast("Neustart …");
+  });
 }
 
 /* --- Fahr-Ansicht (Handbetrieb im Koffer) und Klangseite ------------------------- */

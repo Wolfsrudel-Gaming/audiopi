@@ -179,6 +179,15 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   selbst), go-librespot 0.9.0 (SHA-256 aus dem MA-Dockerfile) nach /usr/local/bin, cliairplay optional,
   torch-CPU-Index, ffmpeg ≥ 7 aus Trixie. Unit `soundpi-music-assistant.service` (nativ) bzw.
   `soundpi-music-assistant-docker.service`. Nie aus dem Git-Quelltext bauen (app_secrets.json fehlt).
+- **Bausteine am Display:** `POST /api/system/mode` nimmt neben `profile/dsp/multiroom` auch
+  `voice|streaming|tidal|bluetooth: bool` und `full: true` (Vollpaket nachrüsten) – `profile` ist
+  optional. `mode.sh [betriebsart] [--voice|--no-voice …|--full]` → `install.sh --update …`; der
+  Installer wendet Kommandozeilen-Schalter **nach** dem Einlesen von install.conf an (`*_CLI`),
+  schreibt `enabled` in `[voice]/[music_assistant]/[bluetooth]` der config.toml (nur bei
+  ausdrücklicher Wahl), stoppt abgewählte Dienste (`disable --now`), `FULL_NEW` (Vollpaket gerade
+  neu) schaltet alle Bausteine an. Ergebnis in `/var/lib/soundpi/install.json` (Warnungen,
+  `reboot_needed`) + Protokoll-Schwanz aus `/var/log/soundpi-install.log` → Display zeigt
+  Fortschritt, Hinweise und „Jetzt neu starten“. Demo: `Soundpi.demo_install`.
 - **Vollpaket + Betriebsart:** `install.sh --profile full` setzt `FULL=1` (bleibt) und installiert alle
   Bausteine unabhängig von der Betriebsart. Umschalten am Display: `POST /api/system/mode` →
   `sudo scripts/mode.sh <profil> [--dsp|--no-dsp] [--multiroom …]` → `systemd-run --unit soundpi-mode
@@ -267,6 +276,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Vollpaket `--profile full` + Betriebsart-Umschalter am Display, Speicheranzeige,
       Lautsprecher-Suche/Kopplung vom Pi aus (2026-12-07; pytest gegen nachgebautes bluealsa/
       Handy-Socket, Oberflächen im Browser)
+- [x] Bausteine einzeln am Display dazu-/abschalten, „Vollpaket nachrüsten“ ohne SSH, Installer-
+      Fortschritt/Hinweise/Neustart-Knopf am Display (2026-12-07; pytest mit Ersatz-systemd, Demo im
+      Browser)
 - [ ] Offen auf echter Hardware: Bluetooth-Ausgang (alsaloop-Puffer, AVRCP-Lautstärke), Freisprechen
       (SCO am Pi-4-BT, Echo, Mikro-Pegel, +CLIP je Handy), ma-native.sh (Dauer der Installation,
       aiolibdatachannel-Übersetzung, go-librespot), mode.sh-Wechsel Ende-zu-Ende

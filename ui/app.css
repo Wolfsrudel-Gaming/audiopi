@@ -441,3 +441,9 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .btlist li.found:active { background: var(--panel-2); }
 #mode-chips button.on, #mode-mr button.on { background: var(--accent); color: var(--accent-ink); }
 #mode-chips button:disabled, #mode-mr button:disabled { opacity: .4; }
+.mode-head { margin: 12px 0 4px; font-weight: 600; }
+.krow.mod span:first-child { display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
+.krow.mod small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.krow.mod .toggle { flex: none; }
+.krow.mod .toggle:disabled { opacity: .4; }
+#mode-log { white-space: pre-wrap; max-height: 120px; overflow: auto; background: var(--panel); border-radius: 12px; padding: 8px 10px; margin: 8px 0 0; font-size: 12px; line-height: 1.4; }

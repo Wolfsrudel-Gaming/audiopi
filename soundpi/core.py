@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import time
@@ -47,6 +48,9 @@ SERVICES = ["soundpi-core", "soundpi-camilladsp", "soundpi-car", "soundpi-voice"
             "bluealsa", "bluealsa-aplay", "snapserver", "snapclient"]
 INSTALL_CONF = "/etc/soundpi/install.conf"
 MODE_SCRIPT = "/opt/soundpi/scripts/mode.sh"
+INSTALL_LOG = "/var/log/soundpi-install.log"
+# Bausteine, die sich am Display einzeln dazu- oder abschalten lassen (Schlüssel in install.conf -> API-Name)
+MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth"}
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
     # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
     "restart-audio": ["soundpi-camilladsp", "mpd", "raspotify", "shairport-sync", "soundpi-squeezelite",
@@ -70,6 +74,10 @@ class Soundpi:
         self.demo = demo
         self.data_dir = Path(cfg["general"]["data_dir"])
         self.profile = cfg["general"].get("profile", "home")
+        # Demo: nachgestellte Installation (Vollpaket nachrüsten, Bausteine schalten) ohne Installer
+        self.demo_install = {"full": False, "dsp": bool(cfg["dsp"].get("enabled")), "multiroom": "off",
+                             "voice": True, "streaming": True, "tidal": False, "bluetooth": True}
+        self._demo_switch_until = 0.0
         # Klangprozessor (CamillaDSP): Lautstärke läuft dann über dessen Main-Fader
         self.dsp: Dsp | None = None
         if cfg["dsp"].get("enabled"):
@@ -260,11 +268,19 @@ class Soundpi:
             log.warning("Audio-Dienste nicht alle neu gestartet: %s", "; ".join(failed))
 
     def install_info(self) -> dict:
-        """Auswahl der Installation (/etc/soundpi/install.conf): Betriebsart, Vollpaket, Klangprozessor …"""
-        info = {"profile": self.profile, "full": self.demo, "dsp": bool(self.dsp), "multiroom": "off",
-                "streaming": True, "bluetooth": bool(self.cfg["bluetooth"].get("enabled")),
+        """Auswahl der Installation (/etc/soundpi/install.conf): Betriebsart, Vollpaket, Bausteine …
+
+        "result" = Ergebnis des letzten Installer-Laufs (/var/lib/soundpi/install.json): Warnungen,
+        Neustart nötig. "switchable" = Umschalten am Display möglich (scripts/mode.sh vorhanden).
+        """
+        info = {"profile": self.profile, "full": False, "dsp": bool(self.dsp), "multiroom": "off",
+                "streaming": bool(self.cfg["music_assistant"].get("enabled")),
+                "bluetooth": bool(self.cfg["bluetooth"].get("enabled")), "tidal": False,
                 "voice": bool(self.cfg["voice"].get("enabled")), "switchable": self.demo,
-                "modes": config.MODES}
+                "modes": config.MODES, "modules": list(MODULES.values()), "result": None}
+        if self.demo:
+            info.update(self.demo_install)
+            return info
         try:
             for line in Path(INSTALL_CONF).read_text().splitlines():
                 if "=" not in line or line.startswith("#"):
@@ -279,16 +295,40 @@ class Soundpi:
                     info["dsp"] = value == "1"
                 elif key == "MULTIROOM":
                     info["multiroom"] = value or "off"
-                elif key == "STREAMING":
-                    info["streaming"] = value == "1"
-                elif key == "VOICE":
-                    info["voice"] = value == "1"
-                elif key == "BT":
-                    info["bluetooth"] = value == "1"
+                elif key in MODULES:
+                    info[MODULES[key]] = value == "1"
             info["switchable"] = os.access(MODE_SCRIPT, os.X_OK)
         except OSError:
             pass
+        try:
+            result = json.loads((self.data_dir / "install.json").read_text())
+            if isinstance(result, dict):
+                info["result"] = {k: result.get(k) for k in ("finished", "ok", "reboot_needed", "warnings",
+                                                             "profile", "full", "update")}
+        except (OSError, ValueError):
+            pass
         return info
+
+    @staticmethod
+    def install_log_tail(path: str = INSTALL_LOG, lines: int = 12) -> list[str]:
+        """Letzte Zeilen des laufenden/letzten Installer-Laufs (ohne Farbcodes) für das Display."""
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 16000))
+                text = f.read().decode("utf-8", "replace")
+        except OSError:
+            return []
+        marker = "--- Soundpi-Installation"
+        if marker in text:
+            text = text[text.rindex(marker):]
+        out = []
+        for line in text.splitlines():
+            line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).rstrip()
+            if line.strip() and not line.startswith(marker):
+                out.append(line.strip())
+        return out[-lines:]
 
     @property
     def streaming(self) -> MusicAssistantSource | None:
@@ -405,15 +445,22 @@ class Soundpi:
         await self.set_voice(state="idle")
 
     async def mode_switch_status(self) -> dict | None:
-        """Läuft gerade ein Wechsel der Betriebsart (systemd-Einheit soundpi-mode)?"""
+        """Läuft gerade ein Wechsel der Betriebsart/Bausteine (systemd-Einheit soundpi-mode)?
+
+        Liefert dazu die letzten Zeilen des Installer-Protokolls, damit das Display den Fortschritt zeigt.
+        """
         if self.demo:
+            if time.time() < self._demo_switch_until:
+                return {"running": True, "state": "active",
+                        "log": ["==> Pakete installieren", "✓ Pakete installiert", "==> Programm installieren",
+                                "✓ Programm in /opt/soundpi", "==> Dienste starten"]}
             return None
         code, out = await run("systemctl", "is-active", "soundpi-mode.service", timeout=3)
         word = (out.strip().splitlines() or [""])[0]
         if word in ("active", "activating"):
-            return {"running": True, "state": word}
+            return {"running": True, "state": word, "log": self.install_log_tail()}
         if word == "failed":
-            return {"running": False, "state": "failed"}
+            return {"running": False, "state": "failed", "log": self.install_log_tail()}
         return None
 
     async def system_info(self) -> dict:
@@ -963,33 +1010,56 @@ async def system_action(request):
 
 @routes.post("/api/system/mode")
 async def system_mode(request):
-    """Betriebsart wechseln: {"profile": "home|car|case|satellite|full", "dsp": bool?, "multiroom": "off|server|client"?}.
+    """Betriebsart oder Bausteine ändern – alles vom Display aus, ohne SSH.
 
-    Ruft scripts/mode.sh (sudo), das install.sh --update mit der neuen Auswahl im Hintergrund startet;
-    soundpi-core wird dabei neu gestartet. Antwort kommt sofort, Fortschritt über /api/system (mode_switch).
+    Body: {"profile": "home|car|case|satellite|full"?, "dsp": bool?, "multiroom": "off|server|client"?,
+           "voice"|"streaming"|"tidal"|"bluetooth": bool?, "full": true?}
+    Ohne "profile" bleibt die Betriebsart; "full": true rüstet eine abgespeckte Installation zum
+    Vollpaket nach (alle Bausteine). Ruft scripts/mode.sh (sudo), das install.sh --update mit der
+    neuen Auswahl im Hintergrund startet; fehlende Bausteine werden nachgeladen, soundpi-core wird
+    neu gestartet. Antwort kommt sofort, Fortschritt über /api/system (mode_switch).
     """
     app = sp(request)
     data = await body(request)
     profile = str(data.get("profile") or "")
-    if profile not in config.MODES:
+    if profile and profile not in config.MODES:
         raise web.HTTPBadRequest(text=f"Unbekannte Betriebsart: {profile}")
-    args = [profile]
+    args = [profile] if profile else []
     if "dsp" in data and data["dsp"] is not None:
         args.append("--dsp" if data["dsp"] else "--no-dsp")
     if data.get("multiroom"):
         if data["multiroom"] not in ("off", "server", "client"):
             raise web.HTTPBadRequest(text="multiroom: off, server oder client")
         args += ["--multiroom", str(data["multiroom"])]
+    modules = {}
+    for name in MODULES.values():
+        if name in data and data[name] is not None:
+            modules[name] = bool(data[name])
+            args.append(f"--{name}" if modules[name] else f"--no-{name}")
+    if data.get("full"):
+        args.append("--full")
+    if not args:
+        raise web.HTTPBadRequest(text="Nichts zu ändern (profile, dsp, multiroom, Baustein oder full angeben)")
     if app.demo:
-        app.profile = profile
+        if profile:
+            app.profile = profile
+        if "dsp" in data and data["dsp"] is not None:
+            app.demo_install["dsp"] = bool(data["dsp"])
+        if data.get("multiroom"):
+            app.demo_install["multiroom"] = data["multiroom"]
+        if data.get("full"):
+            app.demo_install["full"] = True
+            app.demo_install.update({name: True for name in MODULES.values()})
+        app.demo_install.update(modules)
+        app._demo_switch_until = time.time() + 6
         app.changed()
-        return web.json_response({"ok": True, "demo": True, "profile": profile})
+        return web.json_response({"ok": True, "demo": True, "profile": profile or app.profile, "args": args})
     if not app.install_info()["switchable"]:
         raise web.HTTPServiceUnavailable(text="Wechsel der Betriebsart nicht eingerichtet (scripts/mode.sh fehlt)")
     if app.is_playing():
         await app.player.command("pause")
     code, out = await run("sudo", "-n", MODE_SCRIPT, *args, timeout=30)
-    return web.json_response({"ok": code == 0, "output": out.strip(), "profile": profile})
+    return web.json_response({"ok": code == 0, "output": out.strip(), "profile": profile or None, "args": args})
 
 
 def make_app(cfg: dict, demo: bool = False) -> web.Application:

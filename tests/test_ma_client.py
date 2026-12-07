@@ -49,6 +49,10 @@ def fake_server(log):
                 await ws.send_json({"message_id": mid, "result": {
                     "artists": [ARTIST_TIDAL, ARTIST_SPOTIFY], "albums": [], "playlists": [],
                     "tracks": [TRACK]}})
+            elif cmd == "music/playlists/playlist_tracks":
+                assert args == {"item_id": "7", "provider_instance_id_or_domain": "tidal"}
+                await ws.send_json({"message_id": mid, "result": [TRACK, {"name": "Radio Ga Ga", "uri": "tidal://track/6",
+                                    "media_type": "track", "artists": [{"name": "Queen"}], "duration": 343}]})
             elif cmd == "player_queues/play_media":
                 await ws.send_json({"message_id": mid, "result": None})
                 playing = {**PLAYER, "playback_state": "playing", "elapsed_time": 3,
@@ -137,6 +141,20 @@ def test_client_and_source(tmp_path):
                            "service_label": "Tidal", "image": None, "source": "streaming"}]
         await src.play_uri("tidal://track/5", option="next")
         assert log[-1] == ("player_queues/play_media", {"queue_id": "sq1", "media": "tidal://track/5", "option": "next"})
+        # Abgleich holt die Titel einer Playlist über den Client
+        from soundpi.compare import Compare
+
+        class App:
+            demo = False
+            streaming = src
+            cfg = {"mpd": {"music_dir": str(tmp_path)}}
+
+            class player:
+                library = None
+
+        tracks = await Compare(App()).tracks("tidal://playlist/7")
+        assert tracks == [{"title": "Bohemian Rhapsody", "artist": "Queen", "uri": "tidal://track/5", "duration": 0},
+                          {"title": "Radio Ga Ga", "artist": "Queen", "uri": "tidal://track/6", "duration": 343}]
 
         await src.pause()
         await asyncio.sleep(0.1)

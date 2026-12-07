@@ -50,6 +50,8 @@ from .wishes import Wishes
 from .wishes import routes as wishes_routes
 from .party import Party
 from .party import routes as party_routes
+from .compare import Compare
+from .compare import routes as compare_routes
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
 from .sources.music_assistant import MusicAssistantSource
@@ -114,6 +116,7 @@ class Soundpi:
         self.sidecar = Sidecar(self)  # BPM/Tonart/Lautheit aus <Titel>.soundpi.json (PC-Analyse)
         self.wishes = Wishes(self)    # Wunschbox für Gäste (/wish)
         self.party = Party(self)      # Party-Modus: Beamer + Auto-DJ + Wunschbox mit einem Schalter
+        self.compare = Compare(self)  # Streaming-Liste gegen die Bibliothek abgleichen, Einkaufsliste
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -1337,6 +1340,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(sidecar_routes)
     app.add_routes(wishes_routes)
     app.add_routes(party_routes)
+    app.add_routes(compare_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

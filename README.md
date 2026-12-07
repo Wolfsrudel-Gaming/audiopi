@@ -263,6 +263,16 @@ beschleunigt, beim Drop blitzt das Bild kurz auf. Abschaltbar über `POST /api/s
 **Kindermodus auf dem Beamer:** Ist der Kindermodus an, zeigt der Beamer ein ruhiges, dunkles Bild mit Uhr –
 keine Visualisierung, keine Wunschbox (`{"kids_calm": false}` schaltet das ab).
 
+### Tidal-Playlist mit der Bibliothek abgleichen, Einkaufsliste
+
+Für Mixxx braucht es Dateien, Tidal liefert nur Streams. Der Weg: in Tidal entdecken, als Datei kaufen
+(Bandcamp, Beatport, Qobuz …), in Mixxx auflegen. Dafür gibt es in der Streaming-Ansicht auf jeder
+Playlist-, Album- und Künstler-Kachel oben rechts das Zeichen **≡** → **Abgleich**: der Pi holt die Titel
+der Liste über Music Assistant und prüft je Titel, ob er als Datei in `/srv/soundpi/music` liegt (Titel +
+Interpret, „feat.“, „Remaster“ und „Radio Edit“ werden ignoriert, Live-Fassungen zählen nicht als vorhanden).
+**Einkaufsliste in den Musikordner** schreibt die fehlenden Titel als `Einkaufsliste – <Name>.txt` neben
+die Musik – am PC über das Netzlaufwerk `\\soundpi\musik` lesbar, zum Abhaken beim Kaufen.
+
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 
 Das 64-bit-Raspberry-Pi-OS-Image startet auf Pi 4 und Pi 5 gleichermaßen; der Datenträger

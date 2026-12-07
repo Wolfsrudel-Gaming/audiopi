@@ -123,7 +123,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
-│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox), party.py (Party-Modus)
+│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox), party.py (Party-Modus), compare.py (Abgleich)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
 │                          #   screen.* Beamer/Party-Bild (/screen), wish.html Gäste-Wunschbox (/wish)
@@ -291,6 +291,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   → `Screen.levels()` skaliert synthetische Pegel und sendet `energy/ahead/build/drop` (drop = Sprung ≥ 0,25 in den
   ersten 0,4 s eines Abschnitts); screen.js: Intensität ×(0,55 + 0,75·energy), `build` → Ringe zittern/Tunnel
   schneller, `drop` → Blitz (`drawFlash`). Demo-Sidecars haben `_demo_energy` (Aufbau, Drop bei ~1/3).
+- **Abgleich / Einkaufsliste** (`soundpi/compare.py`): `Compare.tracks(uri)` holt Titel einer Streaming-Liste über den
+  MA-Client (`music/playlists/playlist_tracks` | `music/albums/album_tracks` | `music/artists/artist_tracks` mit
+  `item_id`, `provider_instance_id_or_domain` aus `tidal://playlist/<id>`; Demo: `DEMO_LISTS`), `compare(uri, name)`
+  prüft je Titel über `library.search()` + `norm_title/norm_artist` (feat./Remaster/Edit/Radio weg, Live bleibt
+  eigener Titel), Cache 5 Min.; `export()` schreibt `music_dir/Einkaufsliste – <Name>.txt` (fehlende Titel).
+  `GET /api/compare?uri=&name=&force=1`, `POST /api/compare/export`; Streaming-Kachel `.cmp` (≡) → `#cmp-dialog`.
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -434,6 +440,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Wunschbox mit Streaming (Tidal/Spotify über Music Assistant: Titelsuche + Einreihen hinter den laufenden Titel)
       und Stimmen (👍 je Handy, Top-Wunsch auf dem Beamer, Sortierung) (2026-12-07; pytest gegen nachgebauten MA-Server
       und Demo, Handy/Touch/Beamer in Chromium). Offen auf echter Hardware: `option=next` bei MA 2.10 mit Squeezelite
+- [x] Abgleich Tidal-/Spotify-Liste ↔ Bibliothek (≡ auf der Kachel, ✓/– je Titel) + Einkaufsliste als Textdatei im
+      Musikordner (2026-12-07; pytest mit Demo und nachgebautem MA-Server, Dialog in Chromium). Offen: MA-Befehlsnamen
+      `*_tracks` gegen echtes MA 2.10 prüfen
 - [x] Party-Modus (ein Schalter für Beamer, Auto-DJ, Wunschbox; Rückstellung), Beamer-Boost „Kleiner Beamer“ +
       Farbschema Kontrast, Energie-Kurve aus Sidecars (Aufbau/Drop), Kinder-Ruhebild auf dem Beamer (2026-12-07;
       pytest, Beamer-Ansichten 1920×1080 und Touch 1024×600 in Chromium)

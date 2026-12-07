@@ -94,12 +94,13 @@ Was geht, was nicht – ehrlich:
 
 Praktischer Weg: Tidal zum **Entdecken und für die Pausenmusik** (Music Assistant, Warteschlange), das
 **Set in Mixxx aus eigenen Dateien** (gekauft, z. B. Bandcamp/Beatport, als FLAC) mit Stems vom PC, oder
-das Set komplett am Laptop mit Tidal-DJ. Music Assistant kann eine Tidal-Playlist mit der eigenen Bibliothek
-abgleichen („welche Titel habe ich schon als Datei“) – das wäre eine nützliche Anzeige in der
-Streaming-Ansicht.
+das Set komplett am Laptop mit Tidal-DJ.
 
-Optionen: **A** nur Streaming + Warteschlange (keine Änderung nötig), **B** Abgleich Tidal-Playlist ↔
-Bibliothek am Display, **C** Einkaufsliste exportieren (fehlende Titel als Textdatei fürs Kaufen am PC).
+**Umgesetzt (B + C):** In der Streaming-Ansicht hat jede Playlist-/Album-/Künstler-Kachel das Zeichen **≡** →
+Abgleich gegen die Bibliothek (`soundpi/compare.py`: Titel über `music/playlists/playlist_tracks` bzw.
+`album_tracks`/`artist_tracks`, Vergleich über normalisierte Titel/Interpreten; feat./Remaster/Edit egal, Live
+getrennt) mit ✓/– je Titel und **Einkaufsliste in den Musikordner** (`Einkaufsliste – <Name>.txt`, am PC über das
+Netzlaufwerk). Die MA-Befehlsnamen sind gegen den nachgebauten Server getestet, nicht gegen echtes MA 2.10.
 
 ## 4. Zweites Modul für den Beamer – umgesetzt
 
@@ -145,7 +146,7 @@ Noch nicht gebaut: Videos, WebGL-Shader, Stems-Anzeige.
 3. ~~Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Übergang~~ – umgesetzt (Auto-DJ + MPD-Crossfade; echtes Beatmatching bleibt Mixxx).
 4. ~~Stems abspielen~~ – als Karaoke-Datei umgesetzt (`--karaoke`/`--stems`); Live-Mischer offen.
 5. ~~Betriebsart `dj`: Mixxx auf dem Pi 5 starten~~ – umgesetzt als Baustein `--dj` (System → DJ-Modus).
-6. Tidal-Abgleich und Einkaufsliste.
+6. ~~Tidal-Abgleich und Einkaufsliste~~ – umgesetzt (Abschnitt 3).
 
 Was vorher auf echter Hardware geklärt sein muss: CamillaDSP-Kette läuft (bisher nur statisch geprüft),
 Pi 5 im Koffer mit USB-Interface, Last mit Music Assistant. Ohne das bleibt der Fahrplan Papier.

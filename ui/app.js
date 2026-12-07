@@ -514,8 +514,9 @@ function mcard(it) {
     ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">` : "";
   const svc = SVC_SHORT[it.service] ? `<span class="svc ${it.service}">${SVC_SHORT[it.service]}</span>` : "";
   const sub = [TYPE_LABEL[it.type], it.subtitle].filter(Boolean).join(" · ");
-  return `<button class="mcard" data-uri="${esc(it.uri)}" data-type="${esc(it.type)}">
-    <span class="art${it.type === "artist" ? " round" : ""}" style="${badgeStyle(it.name)}">${esc(initials(it.name))}${art}</span>
+  const cmp = it.type !== "track" ? `<span class="cmp" data-cmp="1" title="Mit der Bibliothek abgleichen">≡</span>` : "";
+  return `<button class="mcard" data-uri="${esc(it.uri)}" data-type="${esc(it.type)}" data-name="${esc(it.name)}">
+    <span class="art${it.type === "artist" ? " round" : ""}" style="${badgeStyle(it.name)}">${esc(initials(it.name))}${art}${cmp}</span>
     <b>${esc(it.name)}</b><small>${svc}${esc(sub)}</small></button>`;
 }
 
@@ -569,9 +570,33 @@ function initStreaming() {
   $("#st-clear").onclick = () => { st.query = ""; loadStreaming(); };
   $("#st-grid").addEventListener("click", safe(async (e) => {
     const c = e.target.closest(".mcard"); if (!c) return;
+    if (e.target.closest(".cmp")) { openCompare(c.dataset.uri, c.dataset.name); return; }
     await api("/api/streaming/play", { uri: c.dataset.uri, type: c.dataset.type });
     show("now");
   }));
+  $("#cmp-close").onclick = () => $("#cmp-dialog").classList.add("hidden");
+  $("#cmp-export").onclick = safe(async () => {
+    const r = await api("/api/compare/export", { uri: cmpState.uri, name: cmpState.name });
+    toast(r.missing ? `Einkaufsliste gespeichert: ${r.missing} Titel (${r.path.split("/").pop()})` : "Alles da – nichts zu kaufen.");
+  });
+}
+
+/* --- Abgleich: Streaming-Liste gegen die eigene Bibliothek ------------------------------ */
+let cmpState = { uri: "", name: "" };
+async function openCompare(uri, name) {
+  cmpState = { uri, name };
+  const d = $("#cmp-dialog"), list = $("#cmp-list");
+  d.classList.remove("hidden");
+  $("#cmp-title").textContent = name || "Abgleich";
+  $("#cmp-sum").textContent = "Lade Titel …";
+  list.innerHTML = "";
+  let r;
+  try { r = await api(`/api/compare?uri=${encodeURIComponent(uri)}&name=${encodeURIComponent(name || "")}`); }
+  catch (e) { $("#cmp-sum").textContent = "Abgleich nicht möglich: " + (e.message || "Streaming nicht verbunden."); return; }
+  $("#cmp-sum").textContent = `${r.owned} von ${r.total} Titeln als Datei da · ${r.missing} fehlen`;
+  $("#cmp-export").classList.toggle("hidden", !r.missing);
+  list.innerHTML = r.tracks.map((t) => `<div class="cmp-row ${t.owned ? "have" : "miss"}"><span class="mark">${t.owned ? "✓" : "–"}</span><div><b>${esc(t.title)}</b><small>${esc(t.artist || "")}${t.owned ? ` · ${esc(t.owned)}` : ""}</small></div></div>`).join("")
+    || `<div class="empty">Keine Titel in dieser Liste.</div>`;
   $("#st-login").onclick = safe(showLogin);
 }
 

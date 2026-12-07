@@ -108,3 +108,28 @@ def test_sudoers_allows_both_units():
     text = open("systemd/soundpi.sudoers").read()
     assert "systemctl restart soundpi-music-assistant," in text
     assert "systemctl restart soundpi-music-assistant-docker," in text
+
+
+def test_addresses_prefers_default_route(tmp_path, monkeypatch):
+    """Kabel + WLAN + Docker: die Adresse an der Standardroute zuerst, Docker-Brücke nie."""
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "ip").write_text('''#!/bin/sh
+case "$*" in
+  *addr*) cat <<'EOT'
+2: eth0    inet 192.168.178.168/24 brd 192.168.178.255 scope global dynamic eth0\\       valid_lft 800sec
+3: wlan0    inet 192.168.178.40/24 brd 192.168.178.255 scope global dynamic noprefixroute wlan0\\       valid_lft 86000sec
+4: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever
+EOT
+;;
+  *route*) echo "default via 192.168.178.1 dev wlan0 proto dhcp src 192.168.178.40 metric 600" ;;
+esac
+''')
+    (b / "ip").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{b}:{os.environ['PATH']}")
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    sp: Soundpi = make_app(cfg, demo=False)[SOUNDPI]
+    addrs = asyncio.run(sp.addresses())
+    assert [a["ip"] for a in addrs] == ["192.168.178.40", "192.168.178.168"]
+    assert addrs[0]["iface"] == "wlan0" and addrs[0]["default"] is True and addrs[1]["default"] is False

@@ -542,6 +542,32 @@ class Soundpi:
             return {"running": False, "state": "failed", "log": self.install_log_tail()}
         return None
 
+    async def addresses(self) -> list[dict]:
+        """IPv4-Adressen je Schnittstelle [{"iface", "ip", "default": bool}], die mit der Standardroute zuerst.
+
+        `hostname -I` nennt irgendeine Adresse zuerst – bei Kabel + WLAN, Docker-Brücke oder altem Lease
+        zeigte das Display dann eine Adresse, die die FRITZ!Box gar nicht kennt. Hier zählt die Route.
+        """
+        code, out = await run("ip", "-4", "-o", "addr", "show", "scope", "global", timeout=3)
+        if code != 0:
+            code, out = await run("hostname", "-I")
+            return [{"iface": "", "ip": w, "default": n == 0} for n, w in enumerate(out.split())] if code == 0 else []
+        addrs = []
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 4 and parts[2] == "inet":
+                iface = parts[1].rstrip(":")
+                if iface.startswith(("docker", "veth", "br-", "lo")):
+                    continue   # Container-Brücken sind vom Handy aus nicht erreichbar
+                addrs.append({"iface": iface, "ip": parts[3].split("/")[0], "default": False})
+        code, out = await run("ip", "-4", "route", "show", "default", timeout=3)
+        words = out.split() if code == 0 else []
+        dev = next((words[i + 1] for i, w in enumerate(words[:-1]) if w == "dev"), None)
+        for a in addrs:
+            a["default"] = a["iface"] == dev
+        addrs.sort(key=lambda a: (not a["default"], a["iface"]))
+        return addrs
+
     async def system_info(self) -> dict:
         info: dict = {"version": __version__, "hostname": socket.gethostname(), "demo": self.demo}
         try:
@@ -550,8 +576,8 @@ class Soundpi:
             info["temp"] = None
         code, out = await run("vcgencmd", "get_throttled")
         info["throttled"] = out.strip().split("=")[-1] if code == 0 else None
-        code, out = await run("hostname", "-I")
-        info["ip"] = out.split()[0] if code == 0 and out.split() else None
+        info["ips"] = await self.addresses()
+        info["ip"] = info["ips"][0]["ip"] if info["ips"] else None
         try:
             info["uptime"] = float(Path("/proc/uptime").read_text().split()[0])
         except (OSError, ValueError):

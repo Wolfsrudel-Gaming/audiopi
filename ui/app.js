@@ -1131,13 +1131,15 @@ async function loadSystem() {
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
     ["Stromversorgung", throttled == null ? "–" : throttled === "0x0" ? "OK" : `Warnung (${throttled})`, throttled && throttled !== "0x0"],
-    ["IP-Adresse", info.ip || "–"],
+    ["IP-Adresse", (info.ips || []).length > 1
+      ? info.ips.map((a) => `${a.ip}${a.iface ? ` (${a.iface}${a.default ? ", Standard" : ""})` : ""}`).join(" · ")
+      : info.ip || "–"],
     ["Laufzeit", fmtUptime(info.uptime)],
     ["Speicher", info.disk ? `${fmtGb(info.disk.free)} frei von ${fmtGb(info.disk.total)}` : "–", info.disk && info.disk.free < 2e9],
     ["Sprachausgabe", info.tts ? "bereit" : "nicht installiert", !info.tts],
     ["Version", info.version + (info.demo ? " (Demo)" : "")],
   ];
-  if (info.url) rows.push(["Vom Handy", info.url]);
+  if (info.url) rows.push(["Vom Handy", info.url + (info.hostname ? ` oder http://${info.hostname}.local:${info.url.split(":").pop()}` : "")]);
   $("#sys-status").innerHTML = rows.map(([k, v, bad]) => `<dt>${k}</dt><dd class="${bad ? "bad" : ""}">${esc(v)}</dd>`).join("");
   $("#sys-services").innerHTML = Object.entries(info.services || {}).map(([name, st]) =>
     `<li class="${st === "active" ? "active" : st === "failed" ? "failed" : ""}"><i></i>${esc(name)}<em>${esc(st)}</em></li>`).join("");

@@ -345,6 +345,7 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Problem | Prüfen |
 |---|---|
 | Kein Ton | `aplay -l` zeigt `wm8960soundcard`? Sonst Overlay in config.txt + Neustart. Ohne HAT: `[audio] card` in config.toml (Installer trägt die erkannte Karte ein) oder Bluetooth-Lautsprecher als Ausgang. Dann `/opt/soundpi/scripts/audio-test.sh` |
+| Display zeigt eine andere IP als die FRITZ!Box | Kabel und WLAN gleichzeitig (zwei Adressen) oder alter Lease: System → Status zeigt jetzt alle Adressen, die an der Standardroute zuerst („Standard“); im Zweifel `http://<hostname>.local:8080` nutzen |
 | Oberfläche vom Handy nicht erreichbar | `[general] http_host = "0.0.0.0"` in config.toml (der Installer stellt die alte Vorgabe 127.0.0.1 um), `sudo systemctl restart soundpi-core`, Adresse unter System → Status („Vom Handy“) |
 | Scrollen mit dem Finger geht nicht | Kiosk startet Chromium mit `--simulate-touch-screen-with-mouse` (Display meldet sich als Maus); dazu scrollt die Oberfläche beim Ziehen selbst. Nach einem Update: Oberfläche neu starten (System → Service) |
 | Terminal/Desktop vom Display geht nicht | `sudo /opt/soundpi/scripts/service.sh status`; braucht die Desktop-Sitzung des Benutzers aus install.conf (`TARGET_USER`) und ein Terminalprogramm (`lxterminal`) |

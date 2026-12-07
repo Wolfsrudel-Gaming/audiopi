@@ -133,3 +133,40 @@ esac
     addrs = asyncio.run(sp.addresses())
     assert [a["ip"] for a in addrs] == ["192.168.178.40", "192.168.178.168"]
     assert addrs[0]["iface"] == "wlan0" and addrs[0]["default"] is True and addrs[1]["default"] is False
+
+
+def test_mode_ma_docker_arg_and_install_log(client, tmp_path, monkeypatch):
+    c, loop = client
+
+    async def go():
+        r = await (await c.post("/api/system/mode", json={"streaming": True, "ma_docker": True})).json()
+        assert r["ok"] is True and r["args"] == ["--streaming", "--ma-docker"]
+
+    loop.run_until_complete(go())
+    log = tmp_path / "ma.log"
+    log.write_text("--- ma-native.sh install 2026-12-07 06:00:00 (Music Assistant 2.10.15)\n    alt\n--- fertig: ok\n"
+                   "--- ma-native.sh install 2026-12-07 06:30:00 (Music Assistant 2.10.15)\n"
+                   "    Python 3.14.6\nerror: Failed to build aiolibdatachannel\n  Caused by: cmake failed\n"
+                   "--- fertig: FEHLER (Code 1)\n")
+    lines = Soundpi.install_log_tail(str(log), 15, marker="--- ma-native.sh")
+    assert lines == ["Python 3.14.6", "error: Failed to build aiolibdatachannel", "Caused by: cmake failed",
+                     "--- fertig: FEHLER (Code 1)"]
+
+
+def test_mode_sh_accepts_ma_docker():
+    text = open("scripts/mode.sh").read()
+    assert "--ma-docker)" in text or "|--ma-docker)" in text
+
+
+def test_ma_native_sh_structure():
+    """Schutz vor stillen Abbrüchen: Protokoll, Vorprüfung, tmp auf der SD-Karte, Wiederholung."""
+    text = open("scripts/ma-native.sh").read()
+    assert 'LOG=/var/log/soundpi-ma-install.log' in text
+    assert 'export TMPDIR="$DATA/.tmp"' in text
+    assert "preflight\n" in text and "retry 2 as_soundpi" in text
+    assert "--quiet --python \"$MA/venv/bin/python\" \\\\" not in text   # Hauptinstallation nicht mehr stumm
+    assert "cmd_install 2>&1 | tee -a \"$LOG\"" in text
+    # Das Wheel allein startet nicht (hass_client fehlt): requirements_all.txt der Version gehört dazu
+    assert 'MA_REQS_URL="https://raw.githubusercontent.com/music-assistant/server/${MA_VERSION}/requirements_all.txt"' in text
+    assert '-r "$reqs" "music-assistant@${MA_WHEEL_URL}"' in text
+    assert "import music_assistant.controllers.webserver" in text

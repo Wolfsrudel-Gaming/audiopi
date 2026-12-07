@@ -46,6 +46,7 @@
 # =============================================================================
 # shellcheck disable=SC1111,SC1091  # deutsche Anführungszeichen sind Absicht
 set -euo pipefail
+umask 022   # Dienste (soundpi, mpd …) müssen Programm und Vorlagen lesen können
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP=/opt/soundpi
@@ -875,13 +876,24 @@ if [ "$STREAMING" = 1 ]; then
   if [ "$MA_MODE" = native ]; then
     info "Music Assistant ohne Docker: eigene Python-3.14-Umgebung unter $APP/ma (erstmalig ~1 GB, dauert)"
     if ! "$APP/scripts/ma-native.sh" install; then
-      warn "Music Assistant ohne Docker nicht einsatzbereit – siehe Protokoll; Docker-Weg: sudo ./install.sh --ma-docker"
+      if command -v docker >/dev/null; then
+        # Docker ist schon da (z. B. für Tidal Connect): dann lieber darüber, als ohne Streaming dazustehen
+        warn "Music Assistant ohne Docker nicht einsatzbereit (Protokoll: /var/log/soundpi-ma-install.log) – weiche auf Docker aus"
+        MA_MODE=docker
+        put "$REPO_DIR/systemd/soundpi-music-assistant-docker.service" /etc/systemd/system/soundpi-music-assistant.service
+        systemctl daemon-reload
+      else
+        warn "Music Assistant ohne Docker nicht einsatzbereit – Protokoll: /var/log/soundpi-ma-install.log (am Display unter „Konten verbinden“); Ausweg: dort „Über Docker“ oder sudo ./install.sh --ma-docker"
+      fi
     fi
-  else
+  fi
+  if [ "$MA_MODE" = docker ]; then
     # Docker-Daten gehören root (Container läuft als root)
     chown root:root "$DATA/music-assistant"
     info "Lade Music Assistant (~600 MB, dauert beim ersten Mal einige Minuten) …"
-    docker pull -q ghcr.io/music-assistant/server:stable >/dev/null
+    if ! docker pull -q ghcr.io/music-assistant/server:stable >/dev/null; then
+      warn "Music Assistant (Docker) konnte nicht geladen werden – Internet? Später: sudo ./install.sh --update"
+    fi
   fi
   systemctl enable -q soundpi-music-assistant soundpi-squeezelite
   systemctl restart soundpi-music-assistant soundpi-squeezelite

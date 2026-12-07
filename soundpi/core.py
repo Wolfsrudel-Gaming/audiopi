@@ -53,6 +53,7 @@ SERVICE_SCRIPT = "/opt/soundpi/scripts/service.sh"   # SSH an/aus, Terminal/Desk
 SERVICE_ACTIONS = ("ssh-on", "ssh-off", "terminal", "desktop", "kiosk")
 MA_UNITS = ("soundpi-music-assistant", "soundpi-music-assistant-docker")   # nativ (uv) bzw. Docker
 MA_NATIVE_BIN = "/opt/soundpi/ma/venv/bin/mass"
+MA_INSTALL_LOG = "/var/log/soundpi-ma-install.log"   # schreibt scripts/ma-native.sh
 # Bausteine, die sich am Display einzeln dazu- oder abschalten lassen (Schlüssel in install.conf -> API-Name)
 MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth"}
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
@@ -359,6 +360,8 @@ class Soundpi:
                 health["log"] = [out.strip().splitlines()[0][:160]]
         result = self.install_info().get("result") or {}
         health["warnings"] = [w for w in result.get("warnings", []) if "Music Assistant" in w or "ma-" in w]
+        health["install_log"] = [] if health["reachable"] else self.install_log_tail(MA_INSTALL_LOG, 15, marker="--- ma-native.sh")
+        health["docker"] = shutil.which("docker") is not None
         return health
 
     async def service_status(self) -> dict:
@@ -389,7 +392,7 @@ class Soundpi:
         return info
 
     @staticmethod
-    def install_log_tail(path: str = INSTALL_LOG, lines: int = 12) -> list[str]:
+    def install_log_tail(path: str = INSTALL_LOG, lines: int = 12, marker: str = "--- Soundpi-Installation") -> list[str]:
         """Letzte Zeilen des laufenden/letzten Installer-Laufs (ohne Farbcodes) für das Display."""
         try:
             with open(path, "rb") as f:
@@ -399,7 +402,6 @@ class Soundpi:
                 text = f.read().decode("utf-8", "replace")
         except OSError:
             return []
-        marker = "--- Soundpi-Installation"
         if marker in text:
             text = text[text.rindex(marker):]
         out = []
@@ -1172,7 +1174,7 @@ async def system_mode(request):
     """Betriebsart oder Bausteine ändern – alles vom Display aus, ohne SSH.
 
     Body: {"profile": "home|car|case|satellite|full"?, "dsp": bool?, "multiroom": "off|server|client"?,
-           "voice"|"streaming"|"tidal"|"bluetooth": bool?, "full": true?}
+           "voice"|"streaming"|"tidal"|"bluetooth": bool?, "full": true?, "ma_docker": true?}
     Ohne "profile" bleibt die Betriebsart; "full": true rüstet eine abgespeckte Installation zum
     Vollpaket nach (alle Bausteine). Ruft scripts/mode.sh (sudo), das install.sh --update mit der
     neuen Auswahl im Hintergrund startet; fehlende Bausteine werden nachgeladen, soundpi-core wird
@@ -1197,6 +1199,8 @@ async def system_mode(request):
             args.append(f"--{name}" if modules[name] else f"--no-{name}")
     if data.get("full"):
         args.append("--full")
+    if data.get("ma_docker"):
+        args.append("--ma-docker")   # Music Assistant über Docker, wenn die Python-Umgebung nicht baut
     if not args:
         raise web.HTTPBadRequest(text="Nichts zu ändern (profile, dsp, multiroom, Baustein oder full angeben)")
     if app.demo:

@@ -11,6 +11,7 @@
 #               --multiroom off|server|client    Snapcast-Rolle
 #               --voice | --no-voice             Sprachsteuerung
 #               --streaming | --no-streaming     Music Assistant
+#               --ma-docker                      Music Assistant über Docker statt eigener Python-Umgebung
 #               --tidal | --no-tidal             Tidal Connect
 #               --bluetooth | --no-bluetooth     Bluetooth (Empfang, Ausgang, Freisprechen)
 #               --full                           Vollpaket nachrüsten: alle Bausteine installieren
@@ -27,7 +28,7 @@ set -euo pipefail
 
 ETC=/etc/soundpi
 die() { echo "mode.sh: $*" >&2; exit 2; }
-usage="Aufruf: mode.sh [home|car|case|satellite|full] [--dsp|--no-dsp] [--multiroom off|server|client] [--voice|--no-voice] [--streaming|--no-streaming] [--tidal|--no-tidal] [--bluetooth|--no-bluetooth] [--full]"
+usage="Aufruf: mode.sh [home|car|case|satellite|full] [--dsp|--no-dsp] [--multiroom off|server|client] [--voice|--no-voice] [--streaming|--no-streaming] [--tidal|--no-tidal] [--bluetooth|--no-bluetooth] [--full] [--ma-docker]"
 
 [ $# -ge 1 ] || die "$usage"
 MODE=""
@@ -41,7 +42,7 @@ ARGS=(--update)
 [ -n "$MODE" ] && ARGS+=(--profile "$MODE")
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dsp|--no-dsp|--voice|--no-voice|--streaming|--no-streaming|--tidal|--no-tidal|--bluetooth|--no-bluetooth|--full)
+    --dsp|--no-dsp|--voice|--no-voice|--streaming|--no-streaming|--tidal|--no-tidal|--bluetooth|--no-bluetooth|--full|--ma-docker)
       ARGS+=("$1") ;;
     --multiroom)
       case "${2:-}" in off|server|client) ARGS+=(--multiroom "$2"); shift ;; *) die "Multiroom: off, server oder client" ;; esac ;;

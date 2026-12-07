@@ -179,6 +179,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   selbst), go-librespot 0.9.0 (SHA-256 aus dem MA-Dockerfile) nach /usr/local/bin, cliairplay optional,
   torch-CPU-Index, ffmpeg ≥ 7 aus Trixie. Unit `soundpi-music-assistant.service` (nativ) bzw.
   `soundpi-music-assistant-docker.service`. Nie aus dem Git-Quelltext bauen (app_secrets.json fehlt).
+  **Wheel allein startet nicht** (Webserver importiert `hass_client` u. a. Anbieter-Pakete): dazu
+  `requirements_all.txt` des Tags (SHA-256 für 2.10.15 im Skript) – wie im Docker-Image. Übersetzt werden
+  aiolibdatachannel (C++, libssl-dev, g++) und yappi; `TMPDIR` auf der SD-Karte (Trixie: /tmp = tmpfs),
+  2 Compiler-Jobs, Wiederholungen, Protokoll `/var/log/soundpi-ma-install.log`, Vorprüfung (Platz, Internet,
+  g++, uv ausführbar für soundpi). Scheitert nativ und Docker ist da → Installer weicht auf Docker aus;
+  `mode.sh --ma-docker` / `POST /api/system/mode {"ma_docker": true}` (Knopf „Über Docker“ im Dialog).
 - **Soundkarte erkennen / ohne HAT:** Installer (`detect_card`): config-Wunsch > `wm8960soundcard` > USB/I2S >
   `Headphones` (Pi 4) > `vc4hdmi*` > keine (→ `card = "Loopback"`, snd-aloop immer laden). Vorlagen
   `config/asound*.conf` nutzen `pcm.soundpi_capture` (Aufnahme) und `pcm.soundpi_sink` aus
@@ -315,7 +321,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Adapter (JBL-Kopfhörer + Handy) (2026-12-07; pytest gegen nmcli-/BlueZ-Attrappen, Demo im Browser)
 - [x] Music Assistant läuft nicht (Port 8095 „Verbindung abgelehnt“): Diagnose, Protokoll, Neustart und
       Nachinstallieren im Dialog „Konten verbinden“ (2026-12-07; pytest mit systemctl/journalctl-Attrappen, Demo)
-- [ ] Offen auf echter Hardware: warum Music Assistant auf dem Pi nicht läuft (Protokoll am Display ansehen),
+- [x] Fehler gefunden: Music Assistant ohne Docker startete nie (`No module named 'hass_client'` – nur das
+      Wheel ohne requirements_all.txt installiert). ma-native.sh installiert jetzt beide, robust mit Protokoll,
+      Vorprüfung, tmp auf SD, Wiederholung; Ende-zu-Ende hier durchgespielt (Umgebung baut, `mass` startet)
+      (2026-12-07)
+- [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,
       Heimnetz kehrt nach „aus“ zurück?), `--simulate-touch-screen-with-mouse` am Elecrow-Display, polkit-

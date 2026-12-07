@@ -353,6 +353,7 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Weckwort reagiert schlecht | Mikro-Pegel in `alsamixer` (Capture), `wake_threshold` in config.toml anpassen |
 | Display bleibt schwarz/Browser fehlt | `journalctl -u soundpi-core -n 50`; Kiosk-Start: `~/.config/autostart/soundpi-kiosk.desktop` |
 | Gelbes Blitz-Symbol / Aussetzer | `vcgencmd get_throttled` ≠ `0x0` → Display separat mit 5 V versorgen |
+| Music Assistant startet nicht: `No module named 'hass_client'` | Alter Installer-Fehler (nur das Wheel installiert); seit 2026-12-07 installiert `ma-native.sh` zusätzlich `requirements_all.txt` der Version. Am Display „Konten verbinden“ → „Nachinstallieren“, Protokoll in `/var/log/soundpi-ma-install.log` |
 | `http://<IP>:8095` – „Verbindung abgelehnt“ | Music Assistant läuft nicht. Am Display System → Streaming-Konten → „Konten verbinden …“ zeigt Dienst-Zustand und Protokoll mit „Neu starten“ und „Nachinstallieren“ (erster Start dauert Minuten; Installation ohne Docker braucht Internet) |
 | Streaming-Ansicht leer / „nicht verbunden“ | `systemctl status soundpi-music-assistant soundpi-squeezelite`; Token neu: `sudo /opt/soundpi/scripts/ma-setup.sh` |
 | Tidal Connect taucht nicht auf | `journalctl -u soundpi-tidal-connect -n 50` (inoffiziell – kann durch Tidal-Änderungen ausfallen) |
@@ -364,7 +365,8 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Ton am Bluetooth-Lautsprecher setzt aus | `[bluetooth] loop_opts = "-t 400000"` in config.toml (größerer Puffer), Abstand verringern, 5-GHz-WLAN |
 | Anruf erscheint nicht | Am Handy beim Soundpi „Anrufe/Telefonaudio“ erlauben; `bluealsa-cli list-pcms` muss `hfphf` zeigen; `dpkg -l ofono` darf nichts liefern (entfernen) |
 | Gespräch ohne Ton | `hciconfig hci0` → SCO-Zähler steigen? Sonst Bluetooth-Firmware/USB-Stick (billige CSR-Klone liefern kein SCO) – Plan B: Original-Dongle |
-| Music Assistant startet nicht (ohne Docker) | `journalctl -u soundpi-music-assistant -n 50`; `sudo /opt/soundpi/scripts/ma-native.sh check`; Ausweg `sudo ./install.sh --ma-docker` |
+| Music Assistant startet nicht (ohne Docker) | `journalctl -u soundpi-music-assistant -n 50`; `sudo /opt/soundpi/scripts/ma-native.sh check`; Protokoll `/var/log/soundpi-ma-install.log`; Ausweg am Display „Über Docker“ oder `sudo ./install.sh --ma-docker` |
+| Music Assistant startet nicht (ohne Docker, alt) | `journalctl -u soundpi-music-assistant -n 50`; `sudo /opt/soundpi/scripts/ma-native.sh check`; Ausweg `sudo ./install.sh --ma-docker` |
 | Betriebsart-Wechsel oder Baustein hängt | Protokoll am Display (System → Betriebsart) oder `journalctl -u soundpi-mode -n 80`; danach `sudo ./install.sh --update` von Hand |
 | Baustein ist an, Dienst fehlt trotzdem | Schalter einmal aus und wieder an (lädt nach), oder `sudo ./install.sh --tidal` usw. mit Protokoll in `/var/log/soundpi-install.log` |
 | Überblick | `/opt/soundpi/scripts/status.sh` |

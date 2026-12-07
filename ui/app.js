@@ -401,17 +401,20 @@ function renderLogin(r) {
       : h.service && h.service.startsWith("failed") ? "Dienst ist abgestürzt."
       : "Dienst läuft nicht.";
     const log = (h.log || []).length ? `<pre class="log small">${esc(h.log.join("\n"))}</pre>` : "";
+    const ilog = (h.install_log || []).length
+      ? `<p class="muted small">Installationsprotokoll (ma-native.sh):</p><pre class="log small">${esc(h.install_log.join("\n"))}</pre>` : "";
     const warn = (h.warnings || []).map((w) => `<p class="small bad">${esc(w)}</p>`).join("");
     state = `<div class="ma-down">
       <p class="bad"><b>Music Assistant läuft nicht</b> – ${esc(why)}</p>
       <p class="muted small">Dienst: ${esc(h.unit || "–")} · Zustand: ${esc(h.service || "nicht eingerichtet")}</p>
-      ${warn}${log}
+      ${warn}${log}${ilog}
       <div class="actions">
         <button class="btn" id="ma-restart"><i data-icon="restart"></i>Neu starten</button>
         <button class="btn" id="ma-reinstall"><i data-icon="cloud"></i>Nachinstallieren</button>
+        <button class="btn" id="ma-docker"><i data-icon="cloud"></i>Über Docker</button>
         <button class="btn ghost" id="ma-recheck">Erneut prüfen</button>
       </div>
-      <p class="muted small">Nachinstallieren lädt Music Assistant erneut (System → Betriebsart zeigt den Fortschritt, dauert mit Internet 10–30 Minuten).</p>
+      <p class="muted small">Nachinstallieren lädt Music Assistant erneut in die eigene Python-Umgebung (System → Betriebsart zeigt den Fortschritt, 10–30 Minuten mit Internet). „Über Docker“ ist der Ausweg, wenn das wiederholt scheitert: fertiges Paket${h.docker ? "" : ", lädt dazu Docker (~300 MB)"}.</p>
     </div>`;
   }
   $("#info-body").innerHTML = `
@@ -437,6 +440,14 @@ function renderLogin(r) {
     await api("/api/system/mode", { streaming: true });
     $("#info").classList.add("hidden");
     toast("Installation läuft – Fortschritt unter System → Betriebsart");
+    show("system");
+  });
+  const rd = $("#ma-docker");
+  if (rd) rd.onclick = safe(async () => {
+    if (!(await confirmDialog("Music Assistant über Docker installieren? Braucht Internet, dauert 10–20 Minuten; die eigene Python-Umgebung wird nicht mehr genutzt."))) return;
+    await api("/api/system/mode", { streaming: true, ma_docker: true });
+    $("#info").classList.add("hidden");
+    toast("Installation über Docker läuft – Fortschritt unter System → Betriebsart");
     show("system");
   });
   const rc = $("#ma-recheck");

@@ -115,6 +115,24 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 }
 #np-artist { font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #np-album { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-dj { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.np-dj span {
+  padding: 4px 10px; border-radius: 10px; background: var(--panel-2); font-size: 14px; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+.np-dj span.key { color: var(--accent); }
+.np-dj span.soft { color: var(--muted); font-weight: 600; }
+.np-match { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; overflow: hidden; margin-top: 2px; }
+.np-match > small { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.np-match button {
+  flex: 1 1 0; min-width: 0; max-width: 220px; display: flex; flex-direction: column; align-items: flex-start;
+  padding: 6px 12px; border-radius: 12px; background: var(--panel-2); border: 0; color: var(--text); text-align: left;
+  overflow: hidden;
+}
+.np-match button b, .np-match button small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.np-match button b { font-size: 14px; }
+.np-match button small { font-size: 12px; color: var(--muted); }
+.lib-analysed { margin: -4px 0 6px; font-size: 13px; }
 
 .progress .bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
 .progress .fill { height: 100%; width: 0; background: var(--text); border-radius: 3px; }

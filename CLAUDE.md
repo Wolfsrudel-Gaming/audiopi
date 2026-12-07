@@ -123,7 +123,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
-│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild)
+│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
 │                          #   screen.* Beamer/Party-Bild (/screen)
@@ -133,7 +133,8 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   -tidal-connect/-update*.service, dropins/, tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
 │                          #   ma-setup.py/.sh, ma-native.sh (MA ohne Docker), mode.sh (Betriebsart),
-│                          #   auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh, dj.sh (Mixxx)
+│                          #   auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh, dj.sh (Mixxx),
+│                          #   pc/analyse.py + pc/sync.sh (Songanalyse am PC → Sidecars)
 ├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (13 Kapitel)
 ├── satellite/esp32/       # ESP32-Satellit: Firmware einrichten, Pin-Merkzettel
 └── tests/                 # pytest (Demo-Modus, nachgebaute Dienste: CamillaDSP, BlueZ, Snapserver)
@@ -231,6 +232,14 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `music`). `start` = `mixxx -f` in der Desktop-Sitzung (runuser + Wayland-Umgebung wie service.sh), Soundpi
   pausiert vorher. API `GET/POST /api/dj` (`start|stop|setup`), `state.dj`, Karte System → DJ-Modus.
   Streaming-Dienste gehen in Mixxx nicht; Tidal-DJ-Abo nur mit Serato/VirtualDJ am Laptop (docs/dj).
+- **Sidecars / PC-Analyse** (`scripts/pc/analyse.py`, `soundpi/sidecar.py`): `<Titel>.soundpi.json` neben der Musikdatei
+  (Endung ersetzt), Felder `bpm, bpm_confidence, beat_offset, key (A-Moll), key_en, camelot (8A), lufs, peak_db, gain_db,
+  intro_end, outro_start, waveform[240], energy[], tags, stems{dir,files}`. Analyse nur numpy + ffmpeg (Onset-Fluss →
+  Autokorrelation + Vielfachen-Verfeinerung; Chroma + Krumhansl; BS.1770 K-Bewertung per FFT); Stems über Demucs
+  (`SOUNDPI_DEMUCS` für Tests). Pi: `Soundpi.now()` = Player-Snapshot + `Sidecar.for_now()` (nur `extra.file` der
+  MPD-/Demo-Quelle), Index `os.walk` über `*.soundpi.json` (60 s Cache), `matching()` (Camelot 1/0,9/0,8 × Tempo ±8 %),
+  `play()` → `Source.play_file(uri, enqueue)` (MPD `addid uri +0`), `.lrc` neben der Datei → `Screen.lyrics(file=)`.
+  API `/api/sidecar[/matching|/stats|/play]`. Demo: `sidecar.DEMO` (6 Titel). Beamer-Pegel nutzen `bpm`/`beat_offset`.
 - **Beamer-/Party-Bild** (`soundpi/screen.py`, `ui/screen.*`, Route `/screen`): Einstellungen in
   `/var/lib/soundpi/screen.json` (`mode` auto|cover|visual|lyrics|text|slideshow|clock, `theme`, `visual`
   bars|rings|particles|wave|tunnel, `text`+`text_until`, `slideshow_seconds`, `intensity`, `lyrics`, `show_next`),
@@ -372,6 +381,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (`service.sh screen`), Profil `screen` für einen Beamer-Pi (2026-12-07; pytest, alle Modi in Chromium
       1920×1080 geprüft, ~47 fps). Offen auf echter Hardware: Fensterplatz unter labwc, LRCLIB-Erreichbarkeit,
       Pegel aus echtem CamillaDSP, Last auf dem Pi 4 mit Display + Beamer
+- [x] Songanalyse am PC → Sidecars (`scripts/pc/analyse.py`: BPM, Tonart/Camelot, LUFS, Wellenform, Stems per Demucs;
+      `sync.sh`), Pi liest sie (`soundpi/sidecar.py`): Chips unter Jetzt, „Passt danach“ mit Einreihen, Beamer-Takt,
+      `.lrc`-Vorrang (2026-12-07; pytest mit synthetischen Klick-Spuren + Kalibriersinus, Demo im Browser). Offen:
+      echte Musik (Genauigkeit BPM/Tonart bei Pop/Rock), Demucs-Laufzeit, MPD `addid +0` auf Bookworm 0.23
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

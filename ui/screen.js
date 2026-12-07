@@ -59,6 +59,7 @@ function applyState() {
   $("#artist").textContent = n.artist || "";
   $("#album").textContent = n.album || "";
   $("#corner-src").textContent = n.label || "";
+  $("#corner-dj").textContent = n.analysed && n.bpm ? `${Math.round(n.bpm)} BPM${n.camelot ? ` · ${n.camelot}` : ""}` : "";
   const img = $("#cover"), fb = $("#cover-fallback");
   if (n.cover) {
     if (coverLoaded !== n.cover) { coverLoaded = n.cover; img.src = n.cover; $("#bg").style.backgroundImage = `url("${n.cover.replace(/"/g, "%22")}")`; }
@@ -96,7 +97,7 @@ async function updateLyrics() {
   lyrics = { key, synced: [], source: "none" };
   if (!key || !(SC && SC.lyrics)) { applyLyricsLine(); return; }
   try {
-    const r = await fetch(`/api/screen/lyrics?artist=${encodeURIComponent(n.artist || "")}&title=${encodeURIComponent(n.title)}&duration=${n.duration || 0}`);
+    const r = await fetch(`/api/screen/lyrics?artist=${encodeURIComponent(n.artist || "")}&title=${encodeURIComponent(n.title)}&duration=${n.duration || 0}&file=${encodeURIComponent(n.file || "")}`);
     const j = await r.json();
     if (key !== lyrics.key) return;
     lyrics.synced = j.synced || []; lyrics.source = j.source;

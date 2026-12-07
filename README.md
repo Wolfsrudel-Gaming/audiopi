@@ -171,6 +171,27 @@ Verstärker), Kopfhörer an den Controller. **Streaming-Dienste gehen in Mixxx n
 Mixxx spielt Dateien. Wer mit dem **Tidal-DJ-Abo** auflegen will, nutzt Serato/VirtualDJ am Laptop und
 den Koffer als Anlage – siehe [docs/dj](docs/dj/README.md).
 
+### BPM, Tonart und passende Titel (Analyse am PC)
+
+Der Pi rechnet nichts nach – die Analyse läuft zuhause am PC und wandert als **Sidecar-Datei** neben
+die Musik (`Titel.flac` → `Titel.soundpi.json`). Einmal einrichten: Python 3 (≥ 3.10), `pip install numpy`,
+[ffmpeg](https://ffmpeg.org) im PATH. Dann:
+
+```
+python3 scripts/pc/analyse.py ~/Musik            # neue Titel: BPM, Tonart (Camelot + A-Moll/C-Dur), Lautheit (LUFS),
+                                                 #   Spitzenpegel, erster Schlag, Intro/Outro, Wellenform, Energieverlauf
+python3 scripts/pc/analyse.py --stems Party/     # zusätzlich Stems (Gesang, Drums, Bass, Rest) – braucht `pip install demucs`,
+                                                 #   Grafikkarte empfohlen (CPU: Minuten je Titel) → Titel.stems/*.mp3
+scripts/pc/sync.sh ~/Musik                       # rsync nach soundpi.local:/srv/soundpi/music (oder Ordner aufs Netzlaufwerk kopieren)
+```
+
+Am Display erscheinen unter **Jetzt** die Chips `124 BPM · 8A · A-Moll · -10 LUFS` und darunter **Passt danach:**
+bis zu drei harmonisch passende Titel (gleiche Tonart, Nachbar im Camelot-Rad oder Dur/Moll-Partner, Tempo ±8 %,
+halbes/doppeltes Tempo gedämpft) – antippen reiht den Titel direkt hinter den laufenden ein. Der Beamer bildet
+die Pegel zum echten Takt nach (BPM + erster Schlag), **Musik** zeigt, wie viele Titel analysiert sind.
+Eine `Titel.lrc` neben der Datei hat beim Liedtext Vorrang vor LRCLIB. Schnittstelle: `GET /api/sidecar`,
+`GET /api/sidecar/matching?file=…`, `POST /api/sidecar/play {"file": …, "enqueue": true}`, `GET /api/sidecar/stats`.
+
 ### Beamer / Party-Bild (`/screen`)
 
 Jeder Soundpi liefert unter `http://<name>.local:8080/screen` ein Vollbild für Beamer oder Fernseher:

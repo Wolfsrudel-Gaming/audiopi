@@ -78,7 +78,7 @@ def test_settings_pictures_lyrics(env):
         assert ly["source"] == "demo" and ly["synced"][0][1]
         assert (await (await c.get("/api/screen/lyrics?title=")).json())["source"] == "none"
         lv = await (await c.get("/api/screen/levels")).json()
-        assert lv["source"] == "synth" and lv["playing"] is True and 0 <= lv["rms"][0] <= 1 and lv["bpm"] == 120
+        assert lv["source"] == "synth" and lv["playing"] is True and 0 <= lv["rms"][0] <= 1 and lv["bpm"] == 124   # BPM aus dem Demo-Sidecar
         await sp.player.command("pause")
         lv = await (await c.get("/api/screen/levels")).json()
         assert lv["playing"] is False and lv["rms"] == [0.0, 0.0]

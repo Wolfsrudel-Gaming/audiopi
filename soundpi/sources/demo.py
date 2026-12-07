@@ -40,7 +40,8 @@ class DemoSource(Source):
     def _load(self, **extra) -> None:
         t, a, al, c1, c2, dur = TRACKS[self.index % len(TRACKS)]
         self.update(title=t, artist=a, album=al, cover=_cover(c1, c2, t[0]),
-                    duration=float(dur), **{"elapsed": 0.0, "extra": {"kind": "library"}, **extra})
+                    duration=float(dur),
+                    **{"elapsed": 0.0, "extra": {"kind": "library", "file": f"{a}/{al}/{t}.flac"}, **extra})
 
     async def play(self) -> None:
         self.update(status="play", elapsed=self.elapsed)
@@ -72,6 +73,23 @@ class DemoSource(Source):
 
     async def play_library(self, **_) -> bool:
         await self.next()
+        return True
+
+    async def play_file(self, uri: str, enqueue: bool = False) -> bool:
+        """Demo: Titel aus dem Dateinamen; einreihen = merken, sofort = anzeigen."""
+        name = uri.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        artist = uri.split("/", 1)[0]
+        if enqueue:
+            self.queued = [*getattr(self, "queued", []), uri]
+            return True
+        for i, tr in enumerate(TRACKS):
+            if tr[0] == name:
+                self.index = i
+                self._load(status="play")
+                return True
+        self.update(title=name, artist=artist, album="", cover=_cover("#334155", "#0f172a", name[:1] or "?"),
+                    duration=200.0, status="play", elapsed=0.0,
+                    extra={"kind": "library", "file": uri})
         return True
 
     async def play_station(self, station: dict) -> None:

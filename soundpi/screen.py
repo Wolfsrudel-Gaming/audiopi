@@ -150,13 +150,14 @@ class Screen:
 
     async def levels(self) -> dict:
         """{"rms": [l, r] 0..1, "peak": [..], "beat": 0..1, "bpm", "source": "dsp|synth", "playing": bool}"""
-        now = self.app.player.snapshot()
+        now = self.app.now()
         playing = now.get("status") == "play"
         bpm = float(now.get("bpm") or 0) or 120.0
         elapsed = float(now.get("elapsed") or 0.0)
         if playing and now.get("elapsed_at"):
             elapsed += time.time() - float(now["elapsed_at"])
-        phase = (elapsed * bpm / 60.0) % 1.0
+        offset = float(now.get("beat_offset") or 0.0)   # erster Schlag aus der PC-Analyse
+        phase = ((elapsed - offset) * bpm / 60.0) % 1.0
         beat = math.exp(-phase * 7.0) if playing else 0.0
         out = {"beat": round(beat, 3), "bpm": bpm, "playing": playing, "source": "synth", "t": elapsed}
         if self._dsp_ready():
@@ -207,9 +208,18 @@ class Screen:
             self._pump.cancel()
 
     # -- Liedtexte (LRCLIB, zeitsynchron) -----------------------------------------
-    async def lyrics(self, artist: str, title: str, duration: float = 0.0) -> dict:
-        """{"synced": [[t, zeile], …], "plain": "…", "source": "lrclib|demo|cache|none"}"""
+    async def lyrics(self, artist: str, title: str, duration: float = 0.0, file: str = "") -> dict:
+        """{"synced": [[t, zeile], …], "plain": "…", "source": "lrc|lrclib|demo|cache|none"}
+
+        Eine `.lrc`-Datei neben dem Titel (gleicher Name) hat Vorrang vor LRCLIB.
+        """
         artist, title = artist.strip(), title.strip()
+        if file:
+            text = self.app.sidecar.lrc_text(file)
+            if text:
+                synced = parse_lrc(text)
+                plain = "" if synced else "\n".join(l for l in text.splitlines() if l.strip())
+                return {"synced": synced, "plain": plain, "source": "lrc"}
         if not title:
             return {"synced": [], "plain": "", "source": "none"}
         if self.app.demo:
@@ -305,4 +315,5 @@ async def screen_lyrics(request):
         duration = float(q.get("duration") or 0)
     except ValueError:
         duration = 0.0
-    return web.json_response(await _screen(request).lyrics(q.get("artist", ""), q.get("title", ""), duration))
+    return web.json_response(await _screen(request).lyrics(q.get("artist", ""), q.get("title", ""), duration,
+                                                           q.get("file", "")))

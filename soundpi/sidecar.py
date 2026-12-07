@@ -1,0 +1,286 @@
+"""Sidecar-Daten neben Musikdateien: BPM, Tonart (Camelot), Lautheit, Wellenform, Stems.
+
+Erzeugt am PC mit `scripts/pc/analyse.py` (`<Titel>.soundpi.json`, Endung der Musikdatei ersetzt),
+kopiert nach `/srv/soundpi/music`. Hier nur lesen: aktueller Titel (`for_now`), Index aller Sidecars
+(`index`, gecacht), harmonisch passende Titel (`matching`: Camelot-Nachbarn + Tempo ±8 %).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from .appkeys import SOUNDPI
+
+log = logging.getLogger(__name__)
+
+SUFFIX = ".soundpi.json"
+INDEX_TTL = 60.0
+BPM_TOLERANCE = 0.08
+# Demo-Bibliothek (Titel der Demo-Quelle + ein paar weitere, damit „passende Titel" etwas zeigen)
+DEMO = {
+    "Die Wellenreiter/Küstenstraße/Morgenlicht.flac": {"bpm": 124.0, "camelot": "8A", "key": "A-Moll", "lufs": -9.8,
+                                                      "tags": {"title": "Morgenlicht", "artist": "Die Wellenreiter"}},
+    "Lena Sommer/Fernweh/Nachtzug.flac": {"bpm": 126.0, "camelot": "9A", "key": "E-Moll", "lufs": -8.9,
+                                          "tags": {"title": "Nachtzug", "artist": "Lena Sommer"}},
+    "Trio Grau/Stille Tage/Kaffee & Regen.flac": {"bpm": 92.0, "camelot": "5B", "key": "D#-Dur", "lufs": -14.2,
+                                                  "tags": {"title": "Kaffee & Regen", "artist": "Trio Grau"}},
+    "Lena Sommer/Fernweh/Sternenstaub.flac": {"bpm": 125.0, "camelot": "8B", "key": "C-Dur", "lufs": -9.1,
+                                              "tags": {"title": "Sternenstaub", "artist": "Lena Sommer"}},
+    "Die Wellenreiter/Küstenstraße/Ebbe.flac": {"bpm": 62.0, "camelot": "7A", "key": "D-Moll", "lufs": -12.0,
+                                                "tags": {"title": "Ebbe", "artist": "Die Wellenreiter"}},
+    "Trio Grau/Stille Tage/Fensterbank.flac": {"bpm": 128.0, "camelot": "3B", "key": "C#-Dur", "lufs": -10.0,
+                                               "tags": {"title": "Fensterbank", "artist": "Trio Grau"}},
+}
+FIELDS = ("bpm", "bpm_confidence", "beat_offset", "key", "camelot", "key_confidence", "lufs", "peak_db",
+          "gain_db", "intro_end", "outro_start", "stems")
+
+
+def camelot_parts(code: str) -> tuple[int, str] | None:
+    code = (code or "").strip().upper()
+    if len(code) < 2 or code[-1] not in "AB" or not code[:-1].isdigit():
+        return None
+    n = int(code[:-1])
+    return (n, code[-1]) if 1 <= n <= 12 else None
+
+
+def key_compat(a: str, b: str) -> float:
+    """Harmonische Verträglichkeit nach Camelot-Rad: 1 gleich, 0.9 Nachbar, 0.8 Dur/Moll-Partner, sonst 0."""
+    pa, pb = camelot_parts(a), camelot_parts(b)
+    if not pa or not pb:
+        return 0.0
+    (na, la), (nb, lb) = pa, pb
+    if la == lb:
+        if na == nb:
+            return 1.0
+        if (na - nb) % 12 in (1, 11):
+            return 0.9
+        return 0.0
+    return 0.8 if na == nb else 0.0
+
+
+def bpm_compat(a: float, b: float, tol: float = BPM_TOLERANCE) -> float:
+    """1 bei gleichem Tempo, linear bis 0 bei ±tol; halbes/doppeltes Tempo zählt gedämpft."""
+    if not a or not b:
+        return 0.0
+    best = 0.0
+    for factor, weight in ((1.0, 1.0), (2.0, 0.6), (0.5, 0.6)):
+        diff = abs(b * factor / a - 1.0)
+        if diff < tol:
+            best = max(best, weight * (1.0 - diff / tol))
+    return best
+
+
+class Sidecar:
+    def __init__(self, app) -> None:
+        self.app = app
+        self.music_dir = Path(app.cfg.get("mpd", {}).get("music_dir") or "/srv/soundpi/music")
+        self._cache: dict[str, tuple[float, dict | None]] = {}
+        self._index: dict[str, dict] = {}
+        self._index_at = 0.0
+        self._demo_queue: list[str] = []
+
+    # -- Lesen -----------------------------------------------------------------------------
+    def path_for(self, file: str) -> Path | None:
+        if not file or "://" in file or file.startswith("/") or ".." in file.split("/"):
+            return None
+        return (self.music_dir / file).with_suffix(SUFFIX)
+
+    def load(self, file: str) -> dict | None:
+        """Sidecar des Titels (relativer Pfad wie bei MPD) oder None; gecacht nach Änderungszeit."""
+        if self.app.demo:
+            return DEMO.get(file)
+        p = self.path_for(file)
+        if p is None:
+            return None
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            self._cache.pop(file, None)
+            return None
+        hit = self._cache.get(file)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or "bpm" not in data:
+                data = None
+        except (OSError, ValueError) as exc:
+            log.debug("Sidecar %s: %s", p, exc)
+            data = None
+        self._cache[file] = (mtime, data)
+        return data
+
+    def for_now(self, now: dict) -> dict:
+        """Felder, die in `now` eingemischt werden (nur bei lokalen Titeln mit Sidecar)."""
+        file = now.get("file")
+        if not file:
+            return {}
+        data = self.load(file)
+        if not data:
+            return {"analysed": False}
+        out = {k: data[k] for k in FIELDS if k in data}
+        out["analysed"] = True
+        return out
+
+    # -- Index / passende Titel -----------------------------------------------------------
+    def index(self, force: bool = False) -> dict[str, dict]:
+        if self.app.demo:
+            return {k: {**v, "file": k} for k, v in DEMO.items()}
+        if not force and time.monotonic() - self._index_at < INDEX_TTL:
+            return self._index
+        idx: dict[str, dict] = {}
+        root = self.music_dir
+        if root.is_dir():
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".") and not d.endswith(".stems")]
+                for fn in filenames:
+                    if not fn.endswith(SUFFIX):
+                        continue
+                    sc = Path(dirpath) / fn
+                    try:
+                        data = json.loads(sc.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if not isinstance(data, dict) or "bpm" not in data:
+                        continue
+                    audio = self._audio_for(sc, data)
+                    if not audio:
+                        continue
+                    rel = str(audio.relative_to(root))
+                    idx[rel] = {"file": rel, "bpm": data.get("bpm"), "camelot": data.get("camelot"),
+                                "key": data.get("key"), "lufs": data.get("lufs"), "duration": data.get("duration"),
+                                "stems": bool(data.get("stems")), "tags": data.get("tags") or {}}
+        self._index, self._index_at = idx, time.monotonic()
+        return idx
+
+    @staticmethod
+    def _audio_for(sidecar: Path, data: dict) -> Path | None:
+        stem = sidecar.name[: -len(SUFFIX)]
+        named = data.get("file")
+        if named and (sidecar.parent / named).is_file() and Path(named).stem == stem:
+            return sidecar.parent / named
+        for p in sidecar.parent.iterdir():
+            if p.is_file() and p.stem == stem and p.suffix.lower() not in (".json", ".lrc", ".txt"):
+                return p
+        return None
+
+    def matching(self, file: str | None, limit: int = 8) -> list[dict]:
+        """Harmonisch passende Titel zum gegebenen (oder laufenden) Titel, beste zuerst."""
+        if file is None:
+            file = self.app.player.snapshot().get("file") or ""
+        cur = self.load(file) if file else None
+        if not cur:
+            return []
+        out = []
+        for rel, e in self.index().items():
+            if rel == file:
+                continue
+            k = key_compat(cur.get("camelot", ""), e.get("camelot", ""))
+            b = bpm_compat(float(cur.get("bpm") or 0), float(e.get("bpm") or 0))
+            if k <= 0 or b <= 0:
+                continue
+            score = 0.6 * k + 0.4 * b
+            out.append({**self._display(rel, e), "score": round(score, 3)})
+        out.sort(key=lambda x: -x["score"])
+        return out[:limit]
+
+    @staticmethod
+    def _display(rel: str, e: dict) -> dict:
+        tags = e.get("tags") or {}
+        parts = rel.rsplit("/", 1)
+        title = tags.get("title") or Path(parts[-1]).stem
+        artist = tags.get("artist") or tags.get("album_artist") or (parts[0].split("/")[0] if len(parts) > 1 else "")
+        return {"file": rel, "title": title, "artist": artist, "bpm": e.get("bpm"), "camelot": e.get("camelot"),
+                "key": e.get("key"), "lufs": e.get("lufs"), "stems": bool(e.get("stems"))}
+
+    def stats(self) -> dict:
+        idx = self.index()
+        return {"analysed": len(idx), "with_stems": sum(1 for e in idx.values() if e.get("stems")),
+                "music_dir": str(self.music_dir)}
+
+    # -- Abspielen ------------------------------------------------------------------------
+    async def play(self, file: str, enqueue: bool = False) -> bool:
+        lib = self.app.player.library
+        if not lib or not hasattr(lib, "play_file"):
+            return False
+        if file not in self.index() and not self.app.demo:
+            # auch nicht analysierte Titel dürfen gespielt werden, aber nur echte Dateien im Musikordner
+            if not (self.music_dir / file).is_file():
+                return False
+        try:
+            return bool(await lib.play_file(file, enqueue=enqueue))
+        except (ConnectionError, OSError) as exc:
+            log.warning("Sidecar-Abspielen %s: %s", file, exc)
+            return False
+
+    # -- Liedtext-Datei neben dem Titel ------------------------------------------------------
+    def lrc_text(self, file: str) -> str | None:
+        if self.app.demo:
+            p = (self.music_dir / file).with_suffix(".lrc") if file and not file.startswith("/") else None
+        else:
+            p = self.path_for(file)
+            p = p.with_suffix("").with_suffix(".lrc") if p else None
+        if not p:
+            return None
+        try:
+            return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+
+    @staticmethod
+    def key_for(file: str) -> str:
+        return hashlib.sha1(file.encode()).hexdigest()[:12]
+
+
+# -- HTTP ----------------------------------------------------------------------------------------
+routes = web.RouteTableDef()
+
+
+def _sc(request) -> Sidecar:
+    return request.app[SOUNDPI].sidecar
+
+
+@routes.get("/api/sidecar")
+async def sidecar_get(request):
+    sc = _sc(request)
+    file = request.query.get("file") or sc.app.player.snapshot().get("file") or ""
+    data = sc.load(file) if file else None
+    if not data:
+        return web.json_response({"file": file, "analysed": False, **sc.stats()})
+    slim = {k: v for k, v in data.items() if k not in ("energy",)}
+    return web.json_response({"file": file, "analysed": True, **slim})
+
+
+@routes.get("/api/sidecar/matching")
+async def sidecar_matching(request):
+    sc = _sc(request)
+    try:
+        limit = max(1, min(30, int(request.query.get("limit", 8))))
+    except ValueError:
+        limit = 8
+    return web.json_response(sc.matching(request.query.get("file"), limit))
+
+
+@routes.get("/api/sidecar/stats")
+async def sidecar_stats(request):
+    return web.json_response(_sc(request).stats())
+
+
+@routes.post("/api/sidecar/play")
+async def sidecar_play(request):
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    file = str(data.get("file") or "")
+    if not file:
+        raise web.HTTPBadRequest(text="file fehlt")
+    ok = await _sc(request).play(file, enqueue=bool(data.get("enqueue")))
+    return web.json_response({"ok": ok})

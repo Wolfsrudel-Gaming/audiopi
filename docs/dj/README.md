@@ -45,37 +45,32 @@ Websocket).
 Hardware-Hinweis: Mixxx mit zwei Decks und Wellenformen braucht Grafikleistung – Pi 5 mit 8 GB ist die
 richtige Wahl für den Koffer, auf dem Pi 4 die Wellenform-Darstellung auf „Simple“ stellen.
 
-## 2. Songanalyse und Stems zuhause am PC vorbereiten
+## 2. Songanalyse und Stems zuhause am PC – umgesetzt
 
-Rechenlast gehört auf den PC, der Pi spielt nur ab. Prinzip: **Sidecar-Dateien neben dem Titel**,
-der Pi liest sie, rechnet nichts nach.
+Rechenlast gehört auf den PC, der Pi spielt nur ab. **Sidecar-Dateien neben dem Titel**, der Pi liest sie.
 
 ```
 /srv/soundpi/music/Album/01 Titel.flac
-/srv/soundpi/music/Album/01 Titel.soundpi.json      # BPM, Tonart (Camelot), Beatgrid, Cue-Punkte,
-                                                    # Lautheit (LUFS), Wellenform-Vorschau (Base64, 2000 Punkte)
-/srv/soundpi/music/Album/01 Titel.stems/vocals.opus # Stems: vocals, drums, bass, other
-/srv/soundpi/music/Album/01 Titel.stems/drums.opus
+/srv/soundpi/music/Album/01 Titel.soundpi.json      # BPM (+Konfidenz, erster Schlag), Tonart (Camelot, deutsch, englisch),
+                                                    # LUFS, Spitzenpegel, gain_db auf -14 LUFS, Intro-Ende/Outro-Beginn,
+                                                    # Wellenform (240 Punkte 0..100), Energie je 2 s, Tags, Stems-Verweis
+/srv/soundpi/music/Album/01 Titel.stems/vocals.mp3  # optional: Demucs htdemucs → vocals, drums, bass, other
+/srv/soundpi/music/Album/01 Titel.lrc               # optional: Liedtext, hat Vorrang vor LRCLIB
 ```
 
-Werkzeuge auf dem PC (alle frei, Python):
+`scripts/pc/analyse.py` (nur numpy + ffmpeg, kein librosa/essentia – damit es auf jedem PC in einer Minute
+eingerichtet ist): Onset-Kurve aus spektralem Fluss → Autokorrelation mit Tempo-Vorliebe um 120 BPM, Verfeinerung
+über 16 Vielfache der Periode (auf 0,1 BPM genau); Tonart über Chromagramm + Krumhansl-Profile; Lautheit nach
+ITU-R BS.1770 (K-Bewertung, Gate). Geprüft an synthetischen Klick-Spuren (128/95 BPM, A-Moll/C-Dur) und einem
+997-Hz-Kalibriersinus. Stems über Demucs (`--stems`, `pip install demucs`; GPU empfohlen).
+`scripts/pc/sync.sh` kopiert per rsync (`--sidecars` nur Analyse-Dateien). Windows: WSL oder Netzlaufwerk.
 
-| Aufgabe | Werkzeug | Hinweis |
-|---|---|---|
-| Stems trennen | **Demucs** (htdemucs, 4 oder 6 Spuren) | GPU stark empfohlen (RTX: ~10 s/Titel, CPU: Minuten). Ausgabe als WAV → Opus/FLAC umwandeln. |
-| BPM, Beatgrid | **librosa** `beat_track` oder **madmom** (genauer bei elektronischer Musik) | Beatgrid = Liste der Schlagzeiten in Sekunden |
-| Tonart | **essentia** `KeyExtractor` oder **keyfinder-cli** | als Camelot-Code speichern (8A, 8B …) für Harmonie-Mischen |
-| Lautheit/Replay-Gain | **ffmpeg** `loudnorm` (zweiter Durchlauf) oder `rsgain` | gleichmäßige Lautstärke im Set |
-| Wellenform-Vorschau | ffmpeg → RMS je 100 ms | Anzeige am Touch |
+Am Pi (`soundpi/sidecar.py`): `now` trägt `bpm/camelot/key/lufs/beat_offset/stems/analysed`, Vorschläge
+„Passt danach“ (Camelot-Regeln: gleich 1,0 · Nachbar 0,9 · Dur/Moll-Partner 0,8; Tempo ±8 %, halb/doppelt ×0,6),
+Einreihen hinter den laufenden Titel (MPD `addid +0`), Beamer-Pegel zum echten Takt.
 
-Abgleich auf den Pi: **A** `rsync -av --delete ~/Musik/ pi:/srv/soundpi/music/` über WLAN (beim Koffer
-im Heimnetz, `hostname.local`), **B** USB-Stick (vorhandene USB-Musik-Erkennung `scripts/usb-music.sh`
-um „Sidecars übernehmen“ ergänzen), **C** Syncthing (läuft dauernd, auch für den Beamer-Pi). Empfehlung
-**A** mit einem kleinen Skript `scripts/pc/analyse.py` im Repo (Stems + Analyse + Sidecar in einem Lauf).
-
-Auf dem Pi: Bibliothek zeigt BPM/Tonart als Spalte und erlaubt „passende Titel“ (gleiche Tonart ±1 Camelot,
-Tempo ±6 %); Stems werden als vier synchron laufende Spuren über CamillaDSP gemischt (Mixer-Stufe,
-Fader je Stem) – „Gesang raus“ auf Knopfdruck, auch im Kindermodus/Karaoke nutzbar.
+Noch nicht gebaut: Stems abspielen (vier Spuren über CamillaDSP mischen, „Gesang raus“), Beatgrid-Übergänge
+in der Warteschlange, Wellenform am Touch.
 
 ## 3. DJ-Material über Tidal
 
@@ -125,8 +120,8 @@ Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-A
 ## 5. Reihenfolge (Vorschlag)
 
 1. ~~`/screen` als Seite + Profil `screen` (Beamer-Pi)~~ – umgesetzt (Abschnitt 4).
-2. Sidecar-Format + PC-Skript `scripts/pc/analyse.py` (BPM, Tonart, Lautheit, Wellenform; Stems optional).
-3. Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Beat-Übergang (Stufe 1 B).
+2. ~~Sidecar-Format + PC-Skript `scripts/pc/analyse.py`~~ – umgesetzt (Abschnitt 2).
+3. ~~Bibliothek: BPM/Tonart anzeigen, „passende Titel“~~ – umgesetzt (Jetzt-Ansicht); offen: Warteschlange mit Beat-Übergang.
 4. Stems abspielen (vier Spuren über CamillaDSP-Mixer, Fader am Touch).
 5. ~~Betriebsart `dj`: Mixxx auf dem Pi 5 starten~~ – umgesetzt als Baustein `--dj` (System → DJ-Modus).
 6. Tidal-Abgleich und Einkaufsliste.

@@ -98,7 +98,7 @@ class MpdSource(Source):
                 album=song.get("album", ""),
                 cover=f"/api/cover/mpd?uri={quote(uri)}" if uri else None,
                 duration=float(status.get("duration", song.get("time", 0)) or 0),
-                extra={"kind": "library"},
+                extra={"kind": "library", "file": uri},
             )
         self.update(status=state, elapsed=float(status.get("elapsed", 0) or 0), **fields)
 
@@ -123,6 +123,23 @@ class MpdSource(Source):
 
     async def stop(self) -> None:
         await self._cmd("stop")
+
+    async def play_file(self, uri: str, enqueue: bool = False) -> bool:
+        """Eine Datei (relativer Pfad) sofort spielen oder direkt hinter den laufenden Titel einreihen."""
+        self.station = None
+        if enqueue and self.status != "stop":
+            try:
+                await self._cmd("addid", uri, "+0")   # MPD ≥ 0.23: relativ zum laufenden Titel
+                return True
+            except CommandError:
+                pass
+            await self._cmd("add", uri)
+            return True
+        await self._cmd("clear")
+        await self._cmd("add", uri)
+        await self._cmd("random", 0)
+        await self._cmd("play")
+        return True
 
     async def play_station(self, station: dict) -> None:
         self.station = station

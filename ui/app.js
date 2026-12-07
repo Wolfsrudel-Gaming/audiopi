@@ -184,7 +184,52 @@ function renderNow() {
 
   $("#np-live").classList.toggle("hidden", !isRadio);
   $("#np-progress").classList.toggle("hidden", isRadio || !n.duration);
+  renderDjInfo(n);
   tickProgress();
+}
+
+/* --- BPM / Tonart aus der PC-Analyse (Sidecar) + passende Titel ------------------- */
+let matchFile = null;
+function renderDjInfo(n) {
+  const box = $("#np-dj");
+  if (!n.analysed || !n.bpm) {
+    box.classList.add("hidden"); box.innerHTML = "";
+  } else {
+    const chips = [`<span>${Math.round(n.bpm)} BPM</span>`];
+    if (n.camelot) chips.push(`<span class="key">${esc(n.camelot)}${n.key ? ` · ${esc(n.key)}` : ""}</span>`);
+    if (typeof n.lufs === "number") chips.push(`<span class="soft">${n.lufs.toFixed(0)} LUFS</span>`);
+    if (n.stems) chips.push(`<span class="soft">Stems</span>`);
+    box.innerHTML = chips.join(""); box.classList.remove("hidden");
+  }
+  const file = n.analysed && n.file ? n.file : null;
+  if (file !== matchFile) { matchFile = file; loadMatching(file); }
+}
+async function loadMatching(file) {
+  const box = $("#np-match");
+  if (!file) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  let items = [];
+  try { items = await api(`/api/sidecar/matching?file=${encodeURIComponent(file)}&limit=3`); } catch (e) { items = []; }
+  if (matchFile !== file) return;
+  if (!items.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.innerHTML = `<small>Passt danach:</small>` + items.map((it) => `
+    <button data-file="${esc(it.file)}"><b>${esc(it.title)}</b>
+      <small>${esc(it.artist || "")}${it.artist ? " · " : ""}${Math.round(it.bpm)} BPM · ${esc(it.camelot || "")}</small></button>`).join("");
+  box.classList.remove("hidden");
+  $$("button", box).forEach((b) => b.onclick = safe(async () => {
+    await api("/api/sidecar/play", { file: b.dataset.file, enqueue: true });
+    toast(`Eingereiht: ${$("b", b).textContent}`);
+  }));
+}
+async function loadAnalysedHint() {
+  const el = $("#lib-analysed");
+  if (!el) return;
+  try {
+    const s = await api("/api/sidecar/stats");
+    el.textContent = s.analysed
+      ? `${s.analysed} Titel mit BPM/Tonart analysiert${s.with_stems ? `, ${s.with_stems} mit Stems` : ""} – Vorschläge „Passt danach“ unter Jetzt.`
+      : "Tipp: scripts/pc/analyse.py am PC liefert BPM, Tonart und passende Titel (Sidecar neben der Datei).";
+    el.classList.remove("hidden");
+  } catch (e) { el.classList.add("hidden"); }
 }
 
 function tickProgress() {
@@ -284,6 +329,7 @@ async function loadStations() {
 const lib = { tab: "artists", artist: null };
 async function loadLibrary() {
   const list = $("#lib-list");
+  if (!lib.artist) loadAnalysedHint();
   $("#lib-crumb").classList.toggle("hidden", !lib.artist);
   $(".lib-bar").classList.toggle("hidden", !!lib.artist);
   $$("#lib-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === lib.tab));

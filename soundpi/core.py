@@ -44,6 +44,8 @@ from .net import Network, net_routes
 from .player import Player
 from .screen import Screen
 from .screen import routes as screen_routes
+from .sidecar import Sidecar
+from .sidecar import routes as sidecar_routes
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
 from .sources.music_assistant import MusicAssistantSource
@@ -105,6 +107,7 @@ class Soundpi:
         self.mixer = DspMixer(cfg, self.dsp) if self.dsp else Mixer(cfg)
         self.dj = Dj(self)   # DJ-Modus: Mixxx + USB-Controller (scripts/dj.sh)
         self.screen = Screen(self)   # Beamer-/Party-Bild (/screen)
+        self.sidecar = Sidecar(self)  # BPM/Tonart/Lautheit aus <Titel>.soundpi.json (PC-Analyse)
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -231,6 +234,12 @@ class Soundpi:
 
     # -- Zustand an die Oberfläche --------------------------------------------------
 
+    def now(self) -> dict:
+        """Laufender Titel samt Sidecar-Feldern (bpm, camelot, key, lufs, beat_offset, analysed)."""
+        n = self.player.snapshot()
+        n.update(self.sidecar.for_now(n))
+        return n
+
     def state(self) -> dict:
         return {
             "type": "state",
@@ -242,7 +251,7 @@ class Soundpi:
             "usb": self.usb.snapshot(),
             "multiroom": self.multiroom.snapshot(),
             "measure": self.measure.snapshot(),
-            "now": self.player.snapshot(),
+            "now": self.now(),
             "volume": self.mixer.volume,
             "muted": self.mixer.muted,
             "mic_muted": self.mic_muted,
@@ -1314,6 +1323,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(btout_routes)
     app.add_routes(dj_routes)
     app.add_routes(screen_routes)
+    app.add_routes(sidecar_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

@@ -49,6 +49,9 @@ class Mixer:
         self.muted = False
         self._ducked = False
         self._available = shutil.which("amixer") is not None
+        # Zusätzlicher Empfänger der Lautstärke (async (percent, muted)): der Bluetooth-Ausgang,
+        # denn der Hardware-Regler des HAT wirkt dort nicht (btout.py setzt ihn, wenn aktiv)
+        self.on_volume = None
 
     async def _get(self, control: str) -> int | None:
         code, out = await run("amixer", "-M", "-c", self.card, "sget", control)
@@ -78,7 +81,16 @@ class Mixer:
         self.volume = percent
         self.muted = False
         await self._set(self.master, percent)
+        await self._forward()
         return percent
+
+    async def _forward(self) -> None:
+        if self.on_volume is None:
+            return
+        try:
+            await self.on_volume(self.volume, self.muted)
+        except Exception as exc:  # noqa: BLE001 - der Bluetooth-Ausgang darf die Lautstärke nicht blockieren
+            log.debug("Lautstärke nicht weitergereicht: %s", exc)
 
     async def change(self, delta: int) -> int:
         return await self.set_volume(self.volume + delta)
@@ -86,6 +98,7 @@ class Mixer:
     async def set_muted(self, muted: bool) -> None:
         self.muted = muted
         await self._set(self.master, 0 if muted else self.volume)
+        await self._forward()
 
     async def duck(self, on: bool) -> None:
         if on == self._ducked:
@@ -139,6 +152,9 @@ class Speaker:
                 "done.wav": [(1320, 0.06), (880, 0.09)],
                 "error.wav": [(440, 0.12), (0, 0.04), (330, 0.18)],
                 "alarm.wav": [(988, 0.15), (0, 0.08), (988, 0.15), (0, 0.08), (988, 0.15), (0, 0.4)],
+                # Klingelton (Freisprechen): zwei kurze Doppeltöne, wird alle 3 s wiederholt
+                "ring.wav": [(1046, 0.09), (0, 0.05), (1318, 0.09), (0, 0.18),
+                             (1046, 0.09), (0, 0.05), (1318, 0.09), (0, 0.3)],
                 "silence.wav": [(0, 0.2)],
             }
             for name, notes in specs.items():

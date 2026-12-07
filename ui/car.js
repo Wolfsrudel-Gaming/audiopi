@@ -20,6 +20,7 @@ const ICONS = {
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
   minus: "M19 13H5v-2h14v2z",
+  phone: "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
   bluetooth: "M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z",
   wifi: "M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 00-6 0zm-4-4l2 2a7.074 7.074 0 0110 0l2-2C15.14 9.14 8.87 9.14 5 13z",
   menu: "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z",
@@ -145,6 +146,7 @@ function render() {
   renderVolume();
   renderFavs();
   renderNotice();
+  renderCall();
   renderPresets();
   renderMenu();
 }
@@ -467,6 +469,7 @@ async function wifiAction(action) {
 
 /* --- Bluetooth -------------------------------------------------------------------------------- */
 let pairTimer = null;
+function btIsOutput(path) { const o = S && S.bt_output; return !!(o && o.active && o.device && o.device.path === path); }
 function renderBluetooth() {
   const bt = S.bluetooth;
   if (!bt) return;
@@ -474,23 +477,60 @@ function renderBluetooth() {
   const on = dev.filter((d) => d.connected);
   setText($("#bt-status"), bt.available === false ? bt.status || "Bluetooth nicht verfügbar"
     : bt.pairing ? `Jetzt am Handy unter Bluetooth „${bt.name || "Soundpi"}“ wählen.`
-    : on.length ? `Verbunden mit ${on.map((d) => d.name).join(", ")}.` : "Bereit. Zum ersten Verbinden auf „Handy koppeln“ tippen.");
+    : bt.pairing_with ? "Kopplung läuft …"
+    : bt.scanning ? "Suche läuft – Lautsprecher in den Kopplungsmodus bringen."
+    : on.length ? `Verbunden mit ${on.map((d) => d.name).join(", ")}.` : "Bereit. Handy: „Handy koppeln“. Lautsprecher: Kopplungsmodus, dann „Lautsprecher suchen“.");
   const btn = $("#bt-pair");
   btn.classList.toggle("on", !!bt.pairing);
   btn.disabled = bt.available === false;
   setText($("span", btn), bt.pairing ? `Sichtbar (${bt.pairing_left || 0} s) – beenden` : "Handy koppeln");
-  setHtml($("#bt-devices"), dev.length ? dev.map((d) => `<li class="${d.connected ? "active" : ""}"><span class="name">${esc(d.name || "Gerät")}</span>
+  const scan = $("#bt-scan");
+  scan.disabled = bt.available === false || !!bt.scanning;
+  setText($("span", scan), bt.scanning ? `Suche (${bt.scan_left || 0} s)` : "Lautsprecher suchen");
+  const out = S.bt_output;
+  setText($("#bt-out"), !out || out.available === false ? "" : out.active
+    ? `Ton geht an ${(out.device && out.device.name) || "Bluetooth-Lautsprecher"}${out.running ? "" : " (verbinde …)"}` : "");
+  const found = bt.found || [];
+  const rows = dev.map((d) => {
+    const isOut = btIsOutput(d.path);
+    const outBtn = d.kind === "speaker" && out && out.available !== false
+      ? `<button class="btn ${isOut ? "on" : ""}" data-bt="output" data-path="${esc(d.path)}">${isOut ? "Ausgang aus" : "Ausgang"}</button>` : "";
+    return `<li class="${d.connected ? "active" : ""}"><span class="name">${esc(d.name || "Gerät")}</span>${outBtn}
     ${d.connected ? `<button class="btn" data-bt="disconnect" data-path="${esc(d.path)}">Trennen</button>`
-                  : `<button class="btn danger" data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</li>`).join("")
-    : `<li class="empty">Noch kein Handy gekoppelt</li>`);
+                  : `<button class="btn" data-bt="connect" data-path="${esc(d.path)}">Verbinden</button><button class="btn danger" data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</li>`;
+  }).concat(found.map((d) => `<li class="found"><span class="name">${esc(d.name)}</span><small>gefunden</small>
+    <button class="btn accent" data-bt="pair" data-path="${esc(d.path)}">Koppeln</button></li>`));
+  setHtml($("#bt-devices"), rows.length ? rows.join("") : `<li class="empty">Noch kein Gerät gekoppelt</li>`);
   clearTimeout(pairTimer);
-  if (bt.pairing) pairTimer = setTimeout(() => {
+  if (bt.pairing || bt.scanning) pairTimer = setTimeout(() => {
     const b = S && S.bluetooth;
     if (!b) return;
     b.pairing_left = Math.max(0, (b.pairing_left || 0) - 1);
     b.pairing = b.pairing_left > 0;
+    b.scan_left = Math.max(0, (b.scan_left || 0) - 1);
+    b.scanning = b.scan_left > 0;
     renderStatus(); renderMenu();
   }, 1000);
+}
+
+/* --- Telefonat (Freisprechen) ----------------------------------------------------------------- */
+let callTimer = null;
+const CALL_TITLE = { incoming: "Eingehender Anruf", outgoing: "Anruf wird aufgebaut …", active: "Telefonat" };
+function renderCall() {
+  const c = S && S.call;
+  const live = !!(c && c.status && c.status !== "idle");
+  const box = $("#call");
+  clearTimeout(callTimer);
+  box.classList.toggle("hidden", !live);
+  if (!live) return;
+  box.dataset.status = c.status;
+  setText($("#call-title"), CALL_TITLE[c.status] || "Anruf");
+  const who = [c.name, c.number].filter(Boolean).join(" · ") || "Unbekannte Nummer";
+  const dur = c.status === "active" && c.since ? ` · ${fmtLeft(Math.max(0, Date.now() / 1000 + clockOffset - c.since))}` : "";
+  setText($("#call-sub"), `${who}${dur}`);
+  $("#call-answer").classList.toggle("hidden", c.status !== "incoming");
+  setText($("#call-hangup"), c.status === "incoming" ? "Ablehnen" : "Auflegen");
+  if (c.status === "active") callTimer = setTimeout(renderCall, 1000);
 }
 
 /* --- Favoriten bearbeiten --------------------------------------------------------------------- */
@@ -643,11 +683,18 @@ function init() {
     const on = !(S && S.bluetooth && S.bluetooth.pairing);
     await api("/api/bluetooth/pairing", { on });
   });
+  $("#bt-scan").onclick = safe(async () => { await api("/api/bluetooth/scan", { seconds: 15 }); });
   $("#bt-devices").addEventListener("click", safe(async (e) => {
     const b = e.target.closest("[data-bt]"); if (!b) return;
-    if (b.dataset.bt === "forget" && !(await confirmDialog("Gerät entfernen?", "Entfernen"))) return;
-    await api(`/api/bluetooth/${b.dataset.bt}`, { path: b.dataset.path });
+    const act = b.dataset.bt, path = b.dataset.path;
+    if (act === "forget" && !(await confirmDialog("Gerät entfernen?", "Entfernen"))) return;
+    if (act === "pair" || act === "connect") { toast("Verbinde …"); await api("/api/bluetooth/pair", { path }); return; }
+    if (act === "output") { await api("/api/bluetooth/output", { path: btIsOutput(path) ? null : path }); return; }
+    await api(`/api/bluetooth/${act}`, { path });
   }));
+  // Telefonat
+  $("#call-answer").onclick = safe(async () => { const r = await api("/api/call/answer", {}); if (r && r.ok === false) toast(r.message || "Nicht möglich"); });
+  $("#call-hangup").onclick = safe(async () => { const r = await api("/api/call/hangup", {}); if (r && r.ok === false) toast(r.message || "Nicht möglich"); });
 
   // Favoriten bearbeiten
   $("#fav-slots").addEventListener("click", safe(async (e) => {
@@ -687,6 +734,7 @@ function init() {
 
   setInterval(() => { renderClock(); renderNotice(); }, 1000);
   renderNotice();
+  renderCall();
   connect();
   // Falls der Websocket hängt: Zustand einmal direkt holen
   api("/api/state").then((st) => { if (!S && st && st.type === "state") applyState(st); }).catch(() => {});

@@ -107,6 +107,8 @@
         <div class="col">
           <p id="bt-status" class="muted"></p>
           <button id="bt-pair" class="wide"><i data-icon="bluetooth"></i><span>Handy koppeln</span></button>
+          <button id="bt-scan" class="wide"><i data-icon="search"></i><span>Lautsprecher suchen</span></button>
+          <p id="bt-out" class="muted"></p>
         </div>
         <div class="col"><ul id="bt-devices" class="list"></ul></div>
       </div>
@@ -132,6 +134,19 @@
   </div>
 
   <!-- Bestätigung -->
+  <!-- Telefonat (Freisprechen) – große Tasten, auch während der Fahrt bedienbar -->
+  <div id="call" class="dialog hidden">
+    <div class="dialog-box call-box">
+      <i data-icon="phone" class="call-icon"></i>
+      <p id="call-title">Anruf</p>
+      <p id="call-sub" class="muted"></p>
+      <div class="dialog-btns">
+        <button id="call-answer" class="btn accent">Annehmen</button>
+        <button id="call-hangup" class="btn danger">Auflegen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="confirm" class="dialog hidden">
     <div class="dialog-box">
       <p id="confirm-text"></p>

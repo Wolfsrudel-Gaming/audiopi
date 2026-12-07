@@ -105,6 +105,7 @@ timer wecker minute minuten sekunde sekunden stunde stunden halbe viertelstunde 
 für abbrechen löschen wie lange spät ist es uhr uhrzeit welcher tag datum heute
 wetter morgen was läuft gerade kannst du hilfe
 auf bei über spotify tidal youtube bluetooth koppeln verbinden trennen
+anruf anrufen annehmen abnehmen rangehen auflegen ablehnen gespräch telefon wahlwiederholung
 """.split() + list(_UNITS) + list(_TEENS) + list(_TENS) + ["hundert", "und"]
 
 
@@ -124,6 +125,17 @@ def parse(raw: str) -> Intent:
 
     def intent(name: str, **slots) -> Intent:
         return Intent(name, slots, raw)
+
+    # --- Telefonat (Freisprechen) ----------------------------------------
+    if _has(text, "auflegen", "aufgelegt", "ablehnen", "wegdrücken") \
+            or (_has(text, "anruf", "gespräch", "telefonat") and _has(text, "beenden", "beende", "aus")):
+        return intent("call_hangup")
+    if _has(text, "annehmen", "abnehmen", "rangehen", "ran gehen", "entgegennehmen") \
+            or (_has(text, "anruf", "telefon") and _has(text, "an", "ja")):
+        return intent("call_answer")
+    if _has(text, "wahlwiederholung") or (_has(text, "nochmal", "noch mal", "erneut", "wieder", "zuletzt")
+                                          and _has(text, "anrufen", "anruf", "wählen", "nummer")):
+        return intent("call_redial")
 
     # --- Bluetooth --------------------------------------------------------
     if _has(text, "bluetooth", "blue tooth", "blutooth"):

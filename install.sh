@@ -10,12 +10,15 @@
 #      sudo ./install.sh --profile case       # Sound-Koffer (Klangprozessor, Soundkarte wählbar, Live-Eingang)
 #      sudo ./install.sh --multiroom server   # Zentrale: Musik synchron in weitere Räume
 #      sudo ./install.sh --profile satellite --multiroom-server soundpi.local   # Empfänger-Pi
+#      sudo ./install.sh --profile full       # Vollpaket: alles installieren, Betriebsart am Display wählen
 #
 #  Optionen:
 #      -y, --yes          alle Fragen mit "ja" beantworten
 #      --profile NAME     home (Lautsprecher im Zimmer, Standard), car (fest im Auto, docs/auto/),
 #                         case (Sound-Koffer, docs/koffer/), satellite (Empfänger in einem weiteren
-#                         Raum, docs/multiroom/). Bleibt bei späteren Aufrufen erhalten.
+#                         Raum, docs/multiroom/), full (Vollpaket: alle Bausteine installiert,
+#                         Betriebsart danach am Display unter System → Betriebsart umschaltbar).
+#                         Bleibt bei späteren Aufrufen erhalten.
 #      --dsp / --no-dsp   Klangprozessor CamillaDSP (Equalizer, Weichen, Einmessen …) an/aus.
 #                         Standard: an in den Profilen car und case, sonst aus.
 #      --multiroom ROLLE  off (Standard), server (Zentrale) oder client (Empfänger) – Snapcast
@@ -24,8 +27,10 @@
 #      --no-kiosk         keine Vollbild-Oberfläche beim Booten
 #      --no-boot-config   /boot/firmware/config.txt nicht anfassen
 #      --no-streaming     ohne Music Assistant (Spotify/Tidal/YouTube Music am Display)
+#      --ma-docker        Music Assistant in Docker statt in eigener Python-Umgebung (Standard ohne
+#                         Docker auf Trixie/64-Bit; Bookworm nimmt automatisch Docker)
 #      --no-tidal         ohne Tidal Connect (inoffiziell)
-#      --no-bluetooth     ohne Bluetooth-Empfang
+#      --no-bluetooth     ohne Bluetooth (Empfang, Lautsprecher als Ausgang, Freisprechen)
 #      --no-auto-update   keine nächtlichen automatischen Updates
 #      --update           nicht-interaktives Update (vom Auto-Update genutzt): übernimmt die
 #                         Auswahl der Erstinstallation, ändert keine Boot-Dateien, startet nicht neu
@@ -52,6 +57,7 @@ YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${S
 UPDATE=0; AUTO_UPDATE=1
 PROFILE=""; DSP=""          # leer = aus der letzten Installation übernehmen bzw. Standard
 MULTIROOM=""; MR_SERVER=""
+MA_MODE=""                  # native | docker (leer = automatisch: native auf Trixie/aarch64)
 # CamillaDSP: feste Version + Prüfsumme des Archivs (github.com/HEnquist/camilladsp, GPL-3/MPL-2)
 CDSP_VERSION="4.1.3"
 CDSP_URL="https://github.com/HEnquist/camilladsp/releases/download/v${CDSP_VERSION}/camilladsp-linux-aarch64.tar.gz"
@@ -101,6 +107,7 @@ while [ $# -gt 0 ]; do
     --no-kiosk) KIOSK=0 ;;
     --no-boot-config) BOOTCFG=0 ;;
     --no-streaming) STREAMING=0 ;;
+    --ma-docker) MA_MODE=docker ;;
     --no-tidal) TIDAL=0 ;;
     --no-bluetooth) BT=0 ;;
     --no-auto-update) AUTO_UPDATE=0 ;;
@@ -111,14 +118,14 @@ while [ $# -gt 0 ]; do
     --no-dsp) DSP=0 ;;
     --multiroom) MULTIROOM="${2:-}"; shift ;;
     --multiroom-server) MR_SERVER="${2:-}"; MR_SERVER_SET=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) fail "Unbekannte Option: $1 (siehe --help)" ;;
   esac
   shift
 done
 
 [ "$(id -u)" = 0 ] || fail "Bitte mit sudo starten:  sudo ./install.sh"
-PROFILE_CLI="$PROFILE"; DSP_CLI="$DSP"; MULTIROOM_CLI="$MULTIROOM"; MR_SERVER_CLI="$MR_SERVER"
+PROFILE_CLI="$PROFILE"; DSP_CLI="$DSP"; MULTIROOM_CLI="$MULTIROOM"; MR_SERVER_CLI="$MR_SERVER"; MA_MODE_CLI="$MA_MODE"
 saved() {  # Wert aus der letzten Installation, z. B. saved PROFILE
   [ -f "$ETC/install.conf" ] || return 0
   sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ETC/install.conf" | tail -n 1
@@ -136,12 +143,19 @@ fi
 # Profil und Klangprozessor: Kommandozeile > letzte Installation > Standard
 SAVED_PROFILE="$(saved PROFILE)"
 PROFILE="${PROFILE_CLI:-${SAVED_PROFILE:-home}}"
-case "$PROFILE" in home|car|case|satellite) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case oder satellite)" ;; esac
+case "$PROFILE" in home|car|case|satellite|full) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case, satellite oder full)" ;; esac
+# Vollpaket: einmal "full" installiert = alle Bausteine bleiben da, auch wenn die Betriebsart später wechselt
+FULL=0; { [ "$PROFILE" = full ] || [ "$(saved FULL)" = 1 ]; } && FULL=1
 SAVED_DSP="$(saved DSP)"
 if [ -n "$DSP_CLI" ]; then DSP="$DSP_CLI"
 elif [ -n "$SAVED_DSP" ] && [ "$PROFILE" = "${SAVED_PROFILE:-home}" ]; then DSP="$SAVED_DSP"
-elif [ "$PROFILE" = car ] || [ "$PROFILE" = case ]; then DSP=1
+elif [ "$PROFILE" = car ] || [ "$PROFILE" = case ] || [ "$PROFILE" = full ]; then DSP=1
 else DSP=0; fi
+# Music Assistant: ohne Docker (eigene Python-Umgebung) auf Trixie/64-Bit, sonst Docker
+SAVED_MA_MODE="$(saved MA_MODE)"
+if [ -n "$MA_MODE_CLI" ]; then MA_MODE="$MA_MODE_CLI"
+elif [ -n "$SAVED_MA_MODE" ]; then MA_MODE="$SAVED_MA_MODE"
+else MA_MODE=auto; fi
 # Multiroom: Kommandozeile > letzte Installation > Standard des Profils
 SAVED_MULTIROOM="$(saved MULTIROOM)"
 if [ -n "$MULTIROOM_CLI" ]; then MULTIROOM="$MULTIROOM_CLI"
@@ -154,6 +168,9 @@ if [ "${MR_SERVER_SET:-0}" = 1 ]; then MR_SERVER="$MR_SERVER_CLI"; else MR_SERVE
 case "$MR_SERVER" in *[!A-Za-z0-9.:_-]*) fail "Ungültiger Name der Zentrale: $MR_SERVER" ;; esac
 PROFILE_CHANGED=0
 [ "$FIRST_INSTALL" = 0 ] && [ "$PROFILE" != "${SAVED_PROFILE:-home}" ] && PROFILE_CHANGED=1
+# Betriebsart/Klangprozessor/Multiroom auf der Kommandozeile (auch vom Umschalter mode.sh mit --update)
+# werden immer in config.toml eingetragen
+SELECTION_CLI=0; { [ -n "$PROFILE_CLI" ] || [ -n "$DSP_CLI" ] || [ -n "$MULTIROOM_CLI" ]; } && SELECTION_CLI=1
 if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = root ] || ! id "$TARGET_USER" >/dev/null 2>&1; then
   fail "Desktop-Benutzer unbekannt. Mit sudo als normaler Benutzer starten oder --user NAME angeben."
 fi
@@ -174,6 +191,13 @@ info "System: ${PRETTY_NAME:-?} ($ARCH)"
 info "Benutzer: $TARGET_USER"
 [ "$ARCH" = aarch64 ] || warn "Kein 64-Bit-System ($ARCH) – empfohlen ist Raspberry Pi OS 64-bit."
 case "$CODENAME" in bookworm|trixie) ;; *) warn "Getestet für Bookworm/Trixie, gefunden: $CODENAME" ;; esac
+if [ "$MA_MODE" = auto ]; then
+  if [ "$CODENAME" != bookworm ] && [ "$ARCH" = aarch64 ]; then MA_MODE=native; else MA_MODE=docker; fi
+fi
+if [ "$MA_MODE" = native ] && [ "$CODENAME" = bookworm ]; then
+  warn "Music Assistant ohne Docker braucht ffmpeg >= 7 (Trixie) – auf Bookworm bleibt es bei Docker"
+  MA_MODE=docker
+fi
 curl -fsS -m 10 -o /dev/null https://deb.debian.org/ || fail "Keine Internetverbindung."
 if [ -d /boot/firmware ]; then BOOT=/boot/firmware; else BOOT=/boot; fi
 
@@ -186,10 +210,10 @@ cat <<EOF
       • Programm nach $APP, Einstellungen in $ETC, Musik in $MUSIC
       • Dienste: soundpi-core$( [ $VOICE = 1 ] && echo ", soundpi-voice (offline Sprachsteuerung, ~150 MB Modelle)")
       • $( [ $KIOSK = 1 ] && echo "Vollbild-Oberfläche + automatische Anmeldung am Desktop" || echo "kein Kiosk-Modus")
-      • $( [ $STREAMING = 1 ] && echo "Music Assistant (Docker) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
+      • $( [ $STREAMING = 1 ] && echo "Music Assistant ($( [ "$MA_MODE" = native ] && echo "eigene Python-3.14-Umgebung unter $APP/ma, kein Docker" || echo "Docker")) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
       • $( [ $TIDAL = 1 ] && echo "Tidal Connect (inoffiziell, Docker, mit Rückfrage)" || echo "kein Tidal Connect")
-      • $( [ $BT = 1 ] && echo "Bluetooth-Empfang (bluez-alsa), Kopplung über das Display" || echo "kein Bluetooth")
-      • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )
+      • $( [ $BT = 1 ] && echo "Bluetooth (bluez-alsa): Empfang vom Handy, Lautsprecher/Kopfhörer als Ausgang, Freisprechen (Kernel-Modul snd-aloop)" || echo "kein Bluetooth")
+      • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )$( [ "$PROFILE" = full ] && echo " – Vollpaket: alles installiert, Betriebsart am Display (System → Betriebsart)" )$( [ "$FULL" = 1 ] && [ "$PROFILE" != full ] && echo " (Vollpaket: alle Bausteine bleiben installiert)" )
       • $( case "$MULTIROOM" in server) echo "Multiroom-Zentrale: Pakete snapserver + snapclient, /etc/snapserver.conf, /etc/default/snapclient, /etc/asound.conf mit Sendeweg (ca. 0,6 s Verzögerung)" ;; client) echo "Multiroom-Empfänger: Paket snapclient, /etc/default/snapclient (Zentrale: ${MR_SERVER:-automatisch finden})" ;; *) echo "kein Multiroom" ;; esac )
       • $( [ "$DSP" = 1 ] && echo "Klangprozessor CamillaDSP $CDSP_VERSION + Kernel-Modul snd-aloop, /etc/asound.conf mit Loopback" || echo "kein Klangprozessor (Lautstärke direkt am HAT)")
 
@@ -204,14 +228,19 @@ PKGS=(mpd mpc shairport-sync avahi-daemon alsa-utils python3-venv python3-dev cu
       unzip dbus rsync git)
 [ "$STREAMING" = 1 ] && PKGS+=(squeezelite)
 [ "$BT" = 1 ] && PKGS+=(bluez bluez-alsa-utils)
-[ "$DSP" = 1 ] && PKGS+=(libasound2-plugins)       # guter Abtastratenwandler (44,1 -> 48 kHz)
-[ "$MULTIROOM" = server ] && PKGS+=(snapserver snapclient)
+{ [ "$DSP" = 1 ] || [ "$FULL" = 1 ]; } && PKGS+=(libasound2-plugins)       # guter Abtastratenwandler (44,1 -> 48 kHz)
+{ [ "$MULTIROOM" = server ] || [ "$FULL" = 1 ]; } && PKGS+=(snapserver snapclient)
 [ "$MULTIROOM" = client ] && PKGS+=(snapclient)
-if [ "$PROFILE" = car ]; then
+if [ "$PROFILE" = car ] || [ "$FULL" = 1 ]; then
   PKGS+=(python3-lgpio)                              # GPIO für Zündung, Verstärker, Lenkradtasten
   if apt-cache policy raspi-utils 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(raspi-utils); fi  # pinctrl
 fi
-if [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; then
+if [ "$STREAMING" = 1 ] && [ "$MA_MODE" = native ]; then
+  # ffmpeg für Music Assistant; cmake/g++/libssl-dev: ein Python-Paket (aiolibdatachannel) wird beim
+  # Installieren übersetzt
+  PKGS+=(ffmpeg cmake g++ pkg-config libssl-dev)
+fi
+if { [ "$STREAMING" = 1 ] && [ "$MA_MODE" = docker ]; } || [ "$TIDAL" = 1 ]; then
   if ! command -v docker >/dev/null; then
     PKGS+=(docker.io)
     # Trixie: das docker-Kommando ist ein eigenes Paket (bei docker.io nur "empfohlen")
@@ -328,8 +357,11 @@ chmod 0755 "$APP"/scripts/*.sh
 PIP="$APP/venv/bin/pip"
 "$PIP" install -q --upgrade pip
 "$PIP" install -q aiohttp python-mpd2 dbus-fast
-if [ "$DSP" = 1 ]; then
+if [ "$DSP" = 1 ] || [ "$FULL" = 1 ]; then
   "$PIP" install -q numpy || warn "numpy nicht installiert – Einmessen steht nicht zur Verfügung"
+fi
+if [ "$STREAMING" = 1 ] && [ "$MA_MODE" = native ]; then
+  "$PIP" install -q uv || warn "uv nicht installiert – Music Assistant ohne Docker nicht möglich"
 fi
 install -d -m 0750 -o soundpi -g soundpi "$DATA/measure" "$DATA/mics" 2>/dev/null || true
 ok "Programm in $APP"
@@ -375,6 +407,12 @@ fi
 step "Konfiguration"
 TEMPLATE="$REPO_DIR/config/soundpi.toml"
 [ "$PROFILE" = car ] && TEMPLATE="$REPO_DIR/config/soundpi-car.toml"
+# Ziel des ALSA-Mischers (ohne Klangprozessor): HAT, oder bei Bluetooth-Ausgang der Loopback – schreibt soundpi-core
+if [ ! -f "$ETC/asound-sink.conf" ]; then
+  install -o soundpi -g soundpi -m 0644 "$REPO_DIR/config/asound-sink.conf" "$ETC/asound-sink.conf"
+else
+  chown soundpi:soundpi "$ETC/asound-sink.conf"
+fi
 if [ ! -f "$ETC/config.toml" ]; then
   install -m 0644 "$TEMPLATE" "$ETC/config.toml"
   ok "Einstellungen: $ETC/config.toml (Profil $PROFILE)"
@@ -382,7 +420,7 @@ else
   ok "Einstellungen behalten: $ETC/config.toml (Vorlage: $TEMPLATE)"
 fi
 # Profil und Klangprozessor in der vorhandenen Datei eintragen (alles andere bleibt, wie es ist)
-if [ "$UPDATE" = 0 ]; then
+if [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ]; then
   [ "$PROFILE_CHANGED" = 1 ] && backup "$ETC/config.toml"
   python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" <<'PY'
 import re, sys
@@ -408,7 +446,7 @@ def set_key(text, section, key, value):
 
 new = set_key(text, "general", "profile", f'"{profile}"')
 # Nur eintragen, wenn es vom Standard des Profils abweicht oder schon ein Eintrag da ist
-default_dsp = profile in ("car", "case")
+default_dsp = profile in ("car", "case", "full")
 if dsp != default_dsp or re.search(r"(?m)^\[dsp\]", new):
     new = set_key(new, "dsp", "enabled", "true" if dsp else "false")
 default_multiroom = "client" if profile == "satellite" else "off"
@@ -443,12 +481,19 @@ elif [ "$MULTIROOM" = server ]; then
   ASOUND_SRC="$REPO_DIR/config/asound-multiroom.conf"
   NEED_ALOOP=1
 fi
+# Bluetooth-Lautsprecher als Ausgang: Mischer -> Loopback-Substream 2 -> alsaloop -> bluealsa
+[ "$BT" = 1 ] && NEED_ALOOP=1
 if [ "$NEED_ALOOP" = 1 ]; then
-  # virtuelle Soundkarte "Loopback": Weg zu CamillaDSP und/oder zum Snapserver
+  # virtuelle Soundkarte "Loopback": Substream 0 CamillaDSP, 1 Snapserver, 2 Bluetooth-Ausgang
   echo "snd-aloop" >/etc/modules-load.d/soundpi-aloop.conf
-  echo "options snd-aloop index=5 id=Loopback pcm_substreams=2" >/etc/modprobe.d/soundpi-aloop.conf
+  if [ "$(cat /etc/modprobe.d/soundpi-aloop.conf 2>/dev/null)" != "options snd-aloop index=5 id=Loopback pcm_substreams=3" ] \
+     && [ -d /sys/module/snd_aloop ]; then
+    info "Loopback-Karte bekommt einen dritten Substream (Bluetooth-Ausgang) – wirkt nach dem Neustart"
+    REBOOT_NEEDED=1
+  fi
+  echo "options snd-aloop index=5 id=Loopback pcm_substreams=3" >/etc/modprobe.d/soundpi-aloop.conf
   if ! modprobe snd-aloop 2>/dev/null; then
-    warn "Kernel-Modul snd-aloop nicht ladbar – Klangprozessor/Multiroom erst nach Neustart/Kernel-Update"
+    warn "Kernel-Modul snd-aloop nicht ladbar – Klangprozessor/Multiroom/Bluetooth-Ausgang erst nach Neustart/Kernel-Update"
     REBOOT_NEEDED=1
   fi
 else
@@ -529,7 +574,7 @@ fi
 ok "ALSA, MPD, AirPlay, Spotify konfiguriert (Gerätename „Soundpi“)"
 
 # --- 5b. Klangprozessor CamillaDSP ------------------------------------------------------
-if [ "$DSP" = 1 ]; then
+if [ "$DSP" = 1 ] || [ "$FULL" = 1 ]; then
   step "Klangprozessor CamillaDSP $CDSP_VERSION"
   CDSP_BIN=/usr/local/bin/camilladsp
   if [ -x "$CDSP_BIN" ] && "$CDSP_BIN" --version 2>/dev/null | grep -q "$CDSP_VERSION"; then
@@ -550,7 +595,9 @@ if [ "$DSP" = 1 ]; then
     rm -rf "$TMPD"
   fi
   # Start-Konfiguration aus den gespeicherten Klangeinstellungen erzeugen (JSON ist gültiges YAML)
-  if (cd "$APP" && sudo -u soundpi "$APP/venv/bin/python" -m soundpi.dsp.build \
+  if [ "$DSP" = 0 ]; then
+    ok "CamillaDSP bereitgehalten (Vollpaket) – einschalten: System → Betriebsart"
+  elif (cd "$APP" && sudo -u soundpi "$APP/venv/bin/python" -m soundpi.dsp.build \
         --config "$ETC/config.toml" --settings "$DATA/dsp.json" --out "$DATA/camilladsp.yml"); then
     if [ -x "$CDSP_BIN" ]; then
       if "$CDSP_BIN" --check "$DATA/camilladsp.yml" >/dev/null 2>&1; then ok "CamillaDSP-Konfiguration geprüft"
@@ -564,10 +611,14 @@ fi
 # --- 6. Dienste ------------------------------------------------------------------------
 step "Dienste einrichten"
 for unit in soundpi-core.service soundpi-voice.service soundpi-squeezelite.service \
-            soundpi-music-assistant.service soundpi-tidal-connect.service \
-            soundpi-camilladsp.service soundpi-car.service; do
+            soundpi-tidal-connect.service soundpi-camilladsp.service soundpi-car.service; do
   put "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
+if [ "$MA_MODE" = native ]; then
+  put "$REPO_DIR/systemd/soundpi-music-assistant.service" /etc/systemd/system/soundpi-music-assistant.service
+else
+  put "$REPO_DIR/systemd/soundpi-music-assistant-docker.service" /etc/systemd/system/soundpi-music-assistant.service
+fi
 # USB-Stick mit Musik: nur lesend einhängen, danach MPD aktualisieren
 put "$REPO_DIR/config/99-soundpi-usb.rules" /etc/udev/rules.d/99-soundpi-usb.rules
 udevadm control --reload 2>/dev/null || true
@@ -576,7 +627,7 @@ udevadm trigger --subsystem-match=block --action=add 2>/dev/null || true   # sch
 # Protokoll klein halten (SD-Karte schonen)
 install -d /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=60M\n' >/etc/systemd/journald.conf.d/soundpi.conf
-MIXER_MODE=speaker; { [ "$PROFILE" = car ] || [ "$PROFILE" = case ]; } && MIXER_MODE=line
+MIXER_MODE=speaker; { [ "$PROFILE" = car ] || [ "$PROFILE" = case ] || [ "$PROFILE" = full ]; } && MIXER_MODE=line
 if [ "$(cat "$DATA/.mixer-done" 2>/dev/null)" != "$MIXER_MODE" ]; then rm -f "$DATA/.mixer-done"; fi
 if [ "$BT" = 1 ]; then
   put "$REPO_DIR/systemd/dropins/bluealsa.conf" /etc/systemd/system/bluealsa.service.d/soundpi.conf
@@ -643,9 +694,12 @@ else
   systemctl disable -q --now soundpi-car 2>/dev/null || true
 fi
 if [ "$BT" = 1 ]; then
+  if dpkg -s ofono >/dev/null 2>&1; then
+    warn "Paket ofono ist installiert – es nimmt bluez-alsa das Freisprechen (HFP) weg: sudo apt remove ofono"
+  fi
   systemctl enable -q bluetooth bluealsa bluealsa-aplay
   systemctl restart bluetooth bluealsa bluealsa-aplay || warn "Bluetooth-Dienste starten nach dem Neustart"
-  ok "Bluetooth-Empfang eingerichtet (Koppeln: System → Bluetooth → Handy koppeln)"
+  ok "Bluetooth eingerichtet: Empfang, Lautsprecher als Ausgang, Freisprechen (System → Bluetooth)"
 fi
 
 if aplay -l 2>/dev/null | grep -qi wm8960; then
@@ -662,17 +716,27 @@ else
 fi
 
 # --- 6b. Streaming: Music Assistant + Tidal Connect -------------------------------------------
-if { [ "$STREAMING" = 1 ] || [ "$TIDAL" = 1 ]; } && ! command -v docker >/dev/null; then
-  warn "Docker fehlt (sudo apt install docker.io docker-cli) – Music Assistant und Tidal Connect übersprungen"
-  STREAMING=0; TIDAL=0
+if { { [ "$STREAMING" = 1 ] && [ "$MA_MODE" = docker ]; } || [ "$TIDAL" = 1 ]; } && ! command -v docker >/dev/null; then
+  warn "Docker fehlt (sudo apt install docker.io docker-cli) – Music Assistant (Docker) und Tidal Connect übersprungen"
+  [ "$MA_MODE" = docker ] && STREAMING=0
+  TIDAL=0
 fi
 if [ "$STREAMING" = 1 ]; then
   step "Music Assistant (Spotify, Tidal, YouTube Music)"
   # Der Debian-Squeezelite-Dienst würde als zweiter Player "$(hostname)" auftauchen
   systemctl disable --now squeezelite >/dev/null 2>&1 || true
-  install -d -m 0755 "$DATA/music-assistant"
-  info "Lade Music Assistant (~600 MB, dauert beim ersten Mal einige Minuten) …"
-  docker pull -q ghcr.io/music-assistant/server:stable >/dev/null
+  install -d -o soundpi -g soundpi -m 0755 "$DATA/music-assistant"
+  if [ "$MA_MODE" = native ]; then
+    info "Music Assistant ohne Docker: eigene Python-3.14-Umgebung unter $APP/ma (erstmalig ~1 GB, dauert)"
+    if ! "$APP/scripts/ma-native.sh" install; then
+      warn "Music Assistant ohne Docker nicht einsatzbereit – siehe Protokoll; Docker-Weg: sudo ./install.sh --ma-docker"
+    fi
+  else
+    # Docker-Daten gehören root (Container läuft als root)
+    chown root:root "$DATA/music-assistant"
+    info "Lade Music Assistant (~600 MB, dauert beim ersten Mal einige Minuten) …"
+    docker pull -q ghcr.io/music-assistant/server:stable >/dev/null
+  fi
   systemctl enable -q soundpi-music-assistant soundpi-squeezelite
   systemctl restart soundpi-music-assistant soundpi-squeezelite
   set +e
@@ -793,9 +857,11 @@ STREAMING=$STREAMING
 TIDAL=$TIDAL
 BT=$BT
 PROFILE="$PROFILE"
+FULL=$FULL
 DSP=$DSP
 MULTIROOM="$MULTIROOM"
 MR_SERVER="$MR_SERVER"
+MA_MODE="$MA_MODE"
 EOF
 # shellcheck disable=SC2024  # Datei schreibt root, sudo gilt nur für git
 sudo -u "$TARGET_USER" git -C "$REPO_DIR" log -1 --format='{"commit": "%h", "date": "%cs", "subject": "%s"}' \
@@ -847,7 +913,8 @@ cat <<EOF
   Status:                $APP/scripts/status.sh
   Audio-Test:            $APP/scripts/audio-test.sh
   Protokoll:             $LOG
-$( [ "$PROFILE" = car ] && echo "  Einbau im Auto:        $REPO_DIR/docs/auto/README.md" )$( [ "$PROFILE" = case ] && echo "  Sound-Koffer bauen:    $REPO_DIR/docs/koffer/README.md" )$( [ "$MULTIROOM" != off ] && echo "
+$( [ "$PROFILE" = car ] && echo "  Einbau im Auto:        $REPO_DIR/docs/auto/README.md" )$( [ "$FULL" = 1 ] && echo "
+  Betriebsart wechseln:  am Display System → Betriebsart (oder sudo $APP/scripts/mode.sh <home|car|case|satellite|full>)" )$( [ "$PROFILE" = case ] && echo "  Sound-Koffer bauen:    $REPO_DIR/docs/koffer/README.md" )$( [ "$MULTIROOM" != off ] && echo "
   Multiroom/Satelliten:  $REPO_DIR/docs/multiroom/README.md" )$( [ "$DSP" = 1 ] && echo "
   Einmessen:             $REPO_DIR/docs/einmessen/README.md" )
 

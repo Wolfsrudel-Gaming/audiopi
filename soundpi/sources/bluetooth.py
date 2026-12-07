@@ -6,7 +6,9 @@ Den Ton spielt bluez-alsa (bluealsa-aplay -> ALSA "music"). Diese Quelle
 - schaltet den Kopplungsmodus ein (sichtbar + koppelbar für ein paar Minuten),
 - beantwortet Kopplungsanfragen ohne PIN (Agent "NoInputNoOutput"), aber nur im Kopplungsmodus und
 - ruft nach dem Start die bekannten Handys von selbst an (bluetooth.autoconnect): BlueZ verbindet
-  nach einem Kaltstart nichts von allein, und im Auto startet der Pi bei jeder Fahrt kalt.
+  nach einem Kaltstart nichts von allein, und im Auto startet der Pi bei jeder Fahrt kalt,
+- sucht Bluetooth-Lautsprecher/Kopfhörer im Kopplungsmodus und koppelt sie von hier aus (scan/pair);
+  den Ton dorthin schickt dann btout.py (bluealsa -p a2dp-source).
 
 Hinweis: bewusst ohne `from __future__ import annotations` – dbus-fast liest die
 D-Bus-Signaturen aus den Typ-Annotationen der Agent-Methoden.
@@ -22,6 +24,15 @@ from ..util import read_json, write_json_atomic
 from .base import Source
 
 log = logging.getLogger(__name__)
+
+# Dienst-UUIDs (Bluetooth SIG): Wer Ton annimmt (Lautsprecher, Kopfhörer) hat AudioSink, wer Ton
+# liefert (Handy) AudioSource; HFP-AG = das Handy als Telefon
+UUID_AUDIO_SINK = "0000110b-0000-1000-8000-00805f9b34fb"
+UUID_AUDIO_SOURCE = "0000110a-0000-1000-8000-00805f9b34fb"
+UUID_HFP_AG = "0000111f-0000-1000-8000-00805f9b34fb"
+SCAN_SECONDS = 15
+PAIR_TIMEOUT = 45.0
+CONNECT_TIMEOUT = 30.0
 
 try:
     from dbus_fast import BusType, Message, MessageType, Variant
@@ -58,6 +69,9 @@ class _Agent(ServiceInterface):
         self.source = source
 
     def _check(self, device: str) -> None:
+        if device == self.source.pair_path:
+            log.info("Kopplung mit %s (von uns angestoßen) angenommen", device)
+            return
         if not self.source.pairing_active:
             log.info("Kopplung von %s abgelehnt (Kopplungsmodus aus)", device)
             raise DBusError("org.bluez.Error.Rejected", "Kopplungsmodus ist aus")
@@ -96,7 +110,7 @@ class _Agent(ServiceInterface):
     @method()
     def AuthorizeService(self, device: "o", uuid: "s"):  # noqa: N802, F821
         dev = self.source.objects.get(device, {}).get("org.bluez.Device1", {})
-        if not (dev.get("Trusted") or self.source.pairing_active):
+        if not (dev.get("Trusted") or self.source.pairing_active or device == self.source.pair_path):
             raise DBusError("org.bluez.Error.Rejected", "Gerät nicht vertraut")
 
     @method()
@@ -122,6 +136,11 @@ class BluetoothSource(Source):
         self._player_path: str | None = None
         self._device_path: str | None = None
         self._pair_task: asyncio.Task | None = None
+        # Suche nach Lautsprechern/Kopfhörern (wir koppeln) – Zeitpunkt des Endes, 0 = aus
+        self.scanning_until = 0.0
+        self._scan_task: asyncio.Task | None = None
+        # Gerät, das wir gerade selbst koppeln (der Agent stimmt dafür auch ohne Kopplungsmodus zu)
+        self.pair_path: str | None = None
         self.on_info_change = lambda: None
         # Von selbst verbinden: gekoppelte + vertraute Geräte nach dem Start anrufen
         self.autoconnect = bool(b.get("autoconnect", True))
@@ -252,7 +271,8 @@ class BluetoothSource(Source):
         return [(p, i["org.bluez.Device1"]) for p, i in self.objects.items() if "org.bluez.Device1" in i]
 
     def _refresh(self) -> None:
-        connected = [(p, d) for p, d in self._devices() if d.get("Connected")]
+        # Lautsprecher/Kopfhörer (Bluetooth-Ausgang, btout.py) sind keine Quelle
+        connected = [(p, d) for p, d in self._devices() if d.get("Connected") and self._kind(d) != "speaker"]
         players = [(p, i["org.bluez.MediaPlayer1"]) for p, i in self.objects.items()
                    if "org.bluez.MediaPlayer1" in i]
         transports = [(p, i["org.bluez.MediaTransport1"]) for p, i in self.objects.items()
@@ -402,14 +422,114 @@ class BluetoothSource(Source):
     def pairing_active(self) -> bool:
         return time.time() < self.pairing_until
 
+    @staticmethod
+    def _kind(dev: dict) -> str:
+        """"speaker" (Lautsprecher/Kopfhörer: nimmt Ton an), "phone" (liefert Ton/Telefon), "other"."""
+        uuids = {str(u).lower() for u in dev.get("UUIDs") or []}
+        if uuids & {UUID_AUDIO_SOURCE, UUID_HFP_AG}:   # Handys bieten oft zusätzlich AudioSink an
+            return "phone"
+        if UUID_AUDIO_SINK in uuids:
+            return "speaker"
+        major = (int(dev.get("Class") or 0) >> 8) & 0x1F
+        if major == 0x04:          # Hauptklasse Audio/Video (z. B. Lautsprecher ohne UUID-Liste)
+            return "speaker"
+        if major == 0x02:          # Telefon
+            return "phone"
+        return "other"
+
+    def found(self) -> list[dict]:
+        """Bei der Suche gefundene, noch nicht gekoppelte Geräte mit Namen (stärkstes Signal zuerst)."""
+        out = []
+        for p, d in self._devices():
+            name = d.get("Alias") or d.get("Name")
+            if d.get("Paired") or not name:
+                continue
+            out.append({"path": p, "name": str(name), "kind": self._kind(d), "rssi": d.get("RSSI")})
+        out.sort(key=lambda x: -(x["rssi"] if isinstance(x["rssi"], int) else -999))
+        return out
+
     def info(self) -> dict:
         devices = [{"path": p, "name": d.get("Alias") or d.get("Name") or d.get("Address", "?"),
-                    "connected": bool(d.get("Connected")), "paired": bool(d.get("Paired"))}
+                    "connected": bool(d.get("Connected")), "paired": bool(d.get("Paired")),
+                    "kind": self._kind(d), "address": self._address(p, d)}
                    for p, d in self._devices() if d.get("Paired") or d.get("Connected")]
+        scanning = time.time() < self.scanning_until
         return {"available": bool(self.connected), "status": self.status_text, "name": self.name,
                 "pairing": self.pairing_active,
                 "pairing_left": max(0, int(self.pairing_until - time.time())),
-                "devices": devices}
+                "devices": devices,
+                "scanning": scanning,
+                "scan_left": max(0, int(self.scanning_until - time.time())),
+                "found": self.found() if (scanning or self.scanning_until) else [],
+                "pairing_with": self.pair_path}
+
+    # -- Lautsprecher/Kopfhörer suchen und koppeln (wir sind der Anfragende) -----------------
+
+    def start_scan(self, seconds: int = SCAN_SECONDS) -> None:
+        """Suche nach Geräten im Kopplungsmodus starten (läuft im Hintergrund, Ergebnis in info()["found"])."""
+        if not self.adapter:
+            raise ConnectionError("Bluetooth nicht verfügbar")
+        if self._scan_task and not self._scan_task.done():
+            return
+        self._scan_task = asyncio.create_task(self._scan(max(3, min(60, int(seconds)))))
+
+    async def _scan(self, seconds: int) -> None:
+        a = "org.bluez.Adapter1"
+        try:
+            # nur klassisches Bluetooth (Lautsprecher, Kopfhörer, Handys) – kein BLE-Rauschen
+            await self._call(BLUEZ, self.adapter, a, "SetDiscoveryFilter", "a{sv}",
+                             [{"Transport": Variant("s", "bredr")}])
+        except RuntimeError as exc:
+            log.debug("SetDiscoveryFilter: %s", exc)
+        try:
+            await self._call(BLUEZ, self.adapter, a, "StartDiscovery")
+        except RuntimeError as exc:
+            if "InProgress" not in str(exc):
+                log.warning("Bluetooth-Suche: %s", exc)
+                self.status_text = f"Suche nicht möglich: {exc}"
+                self.on_info_change()
+                return
+        self.scanning_until = time.time() + seconds
+        self.on_info_change()
+        try:
+            await asyncio.sleep(seconds)
+        finally:
+            self.scanning_until = 0.0001   # 0 = nie gesucht; sonst bleibt die Fundliste sichtbar
+            try:
+                await self._call(BLUEZ, self.adapter, a, "StopDiscovery")
+            except RuntimeError as exc:
+                log.debug("StopDiscovery: %s", exc)
+            self.on_info_change()
+
+    async def pair(self, path: str) -> None:
+        """Gefundenes Gerät koppeln, als vertraut speichern und verbinden (z. B. Lautsprecher)."""
+        if not self.adapter:
+            raise ConnectionError("Bluetooth nicht verfügbar")
+        dev = self.objects.get(path, {}).get("org.bluez.Device1")
+        if dev is None:
+            raise ConnectionError("Gerät nicht (mehr) gefunden – bitte neu suchen")
+        self.pair_path = path
+        self.on_info_change()
+        try:
+            if not dev.get("Paired"):
+                try:
+                    await asyncio.wait_for(self._call(BLUEZ, path, "org.bluez.Device1", "Pair"), PAIR_TIMEOUT)
+                except asyncio.TimeoutError:
+                    raise ConnectionError("Kopplung dauert zu lange – ist das Gerät im Kopplungsmodus?")
+                except RuntimeError as exc:
+                    if "AlreadyExists" not in str(exc):
+                        raise ConnectionError(f"Kopplung fehlgeschlagen: {exc}")
+            await self._trust(path)
+            try:
+                await asyncio.wait_for(self._call(BLUEZ, path, "org.bluez.Device1", "Connect"), CONNECT_TIMEOUT)
+            except asyncio.TimeoutError:
+                raise ConnectionError("Gekoppelt, aber Verbinden dauert zu lange")
+            except RuntimeError as exc:
+                if "AlreadyConnected" not in str(exc):
+                    raise ConnectionError(f"Gekoppelt, aber Verbinden fehlgeschlagen: {exc}")
+        finally:
+            self.pair_path = None
+            self.on_info_change()
 
     # -- Aktionen ------------------------------------------------------------------
 

@@ -21,10 +21,13 @@ from . import __version__, config
 from .assistant import Assistant, Timers
 from .audio import Mixer, Speaker, run
 from .appkeys import SOUNDPI, UI_DIR
+from .bluealsa import Bluealsa
+from .btout import BtOutput, btout_routes
 from .car.api import car_routes
 from .car.controller import Car
 from .dsp.api import dsp_routes
 from .dsp.manager import Dsp, DspMixer
+from .handsfree import Handsfree, handsfree_routes
 from .kids import Kids
 from .kids import routes as kids_routes
 from .multiroom import Multiroom, multiroom_routes
@@ -41,7 +44,9 @@ log = logging.getLogger("soundpi")
 
 SERVICES = ["soundpi-core", "soundpi-camilladsp", "soundpi-car", "soundpi-voice", "mpd", "raspotify",
             "shairport-sync", "soundpi-music-assistant", "soundpi-squeezelite", "soundpi-tidal-connect",
-            "bluealsa", "bluealsa-aplay"]
+            "bluealsa", "bluealsa-aplay", "snapserver", "snapclient"]
+INSTALL_CONF = "/etc/soundpi/install.conf"
+MODE_SCRIPT = "/opt/soundpi/scripts/mode.sh"
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
     # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
     "restart-audio": ["soundpi-camilladsp", "mpd", "raspotify", "shairport-sync", "soundpi-squeezelite",
@@ -54,8 +59,9 @@ SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
 
 
 DEMO_BT = {"available": True, "status": "bereit", "name": "Soundpi", "pairing": False,
-           "pairing_left": 0,
-           "devices": [{"path": "/demo/dev", "name": "Pixel 8", "connected": True, "paired": True}]}
+           "pairing_left": 0, "scanning": False, "scan_left": 0, "found": [], "pairing_with": None,
+           "devices": [{"path": "/demo/dev", "name": "Pixel 8", "connected": True, "paired": True,
+                        "kind": "phone", "address": "AA:BB:CC:DD:EE:FF"}]}
 
 
 class Soundpi:
@@ -83,6 +89,16 @@ class Soundpi:
                 bt = BluetoothSource(cfg)
                 bt.on_info_change = self.changed
                 self.sources.append(bt)
+        # bluez-alsa (D-Bus): gemeinsam für Freisprechen und Bluetooth-Ausgang; im Demo-Betrieb None
+        bt_on = bool(cfg["bluetooth"].get("enabled"))
+        self.bluealsa: Bluealsa | None = Bluealsa(self.changed) if bt_on and not demo else None
+        self.handsfree: Handsfree | None = Handsfree(self, self.bluealsa) \
+            if bt_on and cfg["handsfree"].get("enabled") else None
+        self.btout: BtOutput | None = BtOutput(self, self.bluealsa) \
+            if bt_on and cfg["bluetooth"].get("output") else None
+        if self.btout and hasattr(self.mixer, "on_volume"):
+            # Ohne Klangprozessor wirkt der HAT-Regler nicht auf den Bluetooth-Lautsprecher
+            self.mixer.on_volume = self.btout.set_volume
         self.player = Player(self.sources, cfg["radio"], self.changed)
         self.timers = Timers(self)
         self.assistant = Assistant(self)
@@ -124,6 +140,12 @@ class Soundpi:
         else:
             self.voice["online"] = True
         await self.player.start()
+        if self.bluealsa:
+            await self.bluealsa.start()
+        if self.btout:
+            await self.btout.start()
+        if self.handsfree:
+            await self.handsfree.start()
         await self.network.start()
         await self.usb.start()
         await self.multiroom.start()
@@ -138,6 +160,12 @@ class Soundpi:
         self._save_state()
         if self.car:
             await self.car.stop()
+        if self.handsfree:
+            await self.handsfree.stop()
+        if self.btout:
+            await self.btout.stop()
+        if self.bluealsa:
+            await self.bluealsa.stop()
         await self.measure.stop()
         await self.multiroom.stop()
         await self.usb.stop()
@@ -190,8 +218,10 @@ class Soundpi:
             "volume": self.mixer.volume,
             "muted": self.mixer.muted,
             "mic_muted": self.mic_muted,
-            # Sprachdienst soll zuhören? (Mikro an und – im Kindermodus – Sprache erlaubt)
-            "listen": not self.mic_muted and self.kids.listening_allowed(),
+            # Sprachdienst soll zuhören? (Mikro an, kein Telefonat und – im Kindermodus – erlaubt)
+            "listen": not self.mic_muted and self.kids.listening_allowed() and not self.in_call,
+            "call": self.handsfree.snapshot() if self.handsfree else None,
+            "bt_output": self.btout.snapshot() if self.btout else None,
             "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),
@@ -203,6 +233,62 @@ class Soundpi:
             "demo": self.demo,
             "ui": self.cfg["ui"],
         }
+
+    @property
+    def in_call(self) -> bool:
+        return bool(self.handsfree and self.handsfree.in_call)
+
+    async def restart_services(self, action: str) -> list[str]:
+        """Dienste einer SYSTEM_ACTIONS-Liste neu starten (sudoers erlaubt genau diese). Fehler als Liste."""
+        services = SYSTEM_ACTIONS.get(action) or []
+        if self.demo:
+            return []
+        installed = await self.system_info()
+        failed = []
+        for svc in services:
+            if installed["services"].get(svc) == "unbekannt":
+                continue  # nicht installiert
+            code, out = await run("sudo", "-n", "/usr/bin/systemctl", "restart", svc, timeout=60)
+            if code != 0:
+                failed.append(f"{svc}: {out.strip()[:80]}")
+        return failed
+
+    async def restart_audio(self) -> None:
+        """Alle Audio-Dienste neu starten (nach Änderung von asound-sink.conf durch den Bluetooth-Ausgang)."""
+        failed = await self.restart_services("restart-audio")
+        if failed:
+            log.warning("Audio-Dienste nicht alle neu gestartet: %s", "; ".join(failed))
+
+    def install_info(self) -> dict:
+        """Auswahl der Installation (/etc/soundpi/install.conf): Betriebsart, Vollpaket, Klangprozessor …"""
+        info = {"profile": self.profile, "full": self.demo, "dsp": bool(self.dsp), "multiroom": "off",
+                "streaming": True, "bluetooth": bool(self.cfg["bluetooth"].get("enabled")),
+                "voice": bool(self.cfg["voice"].get("enabled")), "switchable": self.demo,
+                "modes": config.MODES}
+        try:
+            for line in Path(INSTALL_CONF).read_text().splitlines():
+                if "=" not in line or line.startswith("#"):
+                    continue
+                key, value = line.split("=", 1)
+                value = value.strip().strip('"')
+                if key == "PROFILE":
+                    info["profile"] = value or info["profile"]
+                elif key == "FULL":
+                    info["full"] = value == "1"
+                elif key == "DSP":
+                    info["dsp"] = value == "1"
+                elif key == "MULTIROOM":
+                    info["multiroom"] = value or "off"
+                elif key == "STREAMING":
+                    info["streaming"] = value == "1"
+                elif key == "VOICE":
+                    info["voice"] = value == "1"
+                elif key == "BT":
+                    info["bluetooth"] = value == "1"
+            info["switchable"] = os.access(MODE_SCRIPT, os.X_OK)
+        except OSError:
+            pass
+        return info
 
     @property
     def streaming(self) -> MusicAssistantSource | None:
@@ -318,6 +404,18 @@ class Soundpi:
         await self.speaker.say(text)
         await self.set_voice(state="idle")
 
+    async def mode_switch_status(self) -> dict | None:
+        """Läuft gerade ein Wechsel der Betriebsart (systemd-Einheit soundpi-mode)?"""
+        if self.demo:
+            return None
+        code, out = await run("systemctl", "is-active", "soundpi-mode.service", timeout=3)
+        word = (out.strip().splitlines() or [""])[0]
+        if word in ("active", "activating"):
+            return {"running": True, "state": word}
+        if word == "failed":
+            return {"running": False, "state": "failed"}
+        return None
+
     async def system_info(self) -> dict:
         info: dict = {"version": __version__, "hostname": socket.gethostname(), "demo": self.demo}
         try:
@@ -348,6 +446,8 @@ class Soundpi:
         info["services"] = services
         info["tts"] = self.speaker.tts_available
         info["voice_online"] = self.voice["online"]
+        info["install"] = self.install_info()
+        info["mode_switch"] = await self.mode_switch_status()
         port = self.cfg["general"]["http_port"]
         info["url"] = f"http://{info['ip']}:{port}" if info["ip"] and \
             self.cfg["general"]["http_host"] == "0.0.0.0" else None
@@ -737,6 +837,44 @@ async def bt_forget(request):
     return web.json_response({"ok": True})
 
 
+@routes.post("/api/bluetooth/scan")
+async def bt_scan(request):
+    """Lautsprecher/Kopfhörer im Kopplungsmodus suchen; Treffer laufend in state.bluetooth.found."""
+    data = await body(request)
+    app = sp(request)
+    if app.demo:
+        DEMO_BT["found"] = [{"path": "/demo/speaker", "name": "JBL Flip", "kind": "speaker", "rssi": -48}]
+        DEMO_BT["scanning"] = False
+        app.changed()
+        return web.json_response(DEMO_BT)
+    bt = _bt(request)
+    try:
+        bt.start_scan(int(data.get("seconds") or 15))
+    except ConnectionError as exc:
+        raise web.HTTPServiceUnavailable(text=str(exc))
+    return web.json_response(bt.info())
+
+
+@routes.post("/api/bluetooth/pair")
+async def bt_pair(request):
+    """Gefundenes Gerät koppeln und verbinden ({"path": …}); bei Lautsprechern danach als Ausgang wählbar."""
+    data = await body(request)
+    if not data.get("path"):
+        raise web.HTTPBadRequest(text="path fehlt")
+    app = sp(request)
+    if app.demo:
+        DEMO_BT["devices"].append({"path": data["path"], "name": "JBL Flip", "connected": True,
+                                   "paired": True, "kind": "speaker", "address": "11:22:33:44:55:66"})
+        DEMO_BT["found"] = []
+        app.changed()
+        return web.json_response({"ok": True})
+    try:
+        await _bt(request).pair(data["path"])
+    except ConnectionError as exc:
+        raise web.HTTPBadGateway(text=str(exc))
+    return web.json_response({"ok": True})
+
+
 # -- Updates ----------------------------------------------------------------------
 
 @routes.get("/api/update")
@@ -819,15 +957,39 @@ async def system_action(request):
     if services is None:
         code, out = await run("sudo", "-n", "/usr/bin/systemctl", action, timeout=30)
         return web.json_response({"ok": code == 0, "output": out.strip()})
-    installed = await app.system_info()
-    failed = []
-    for svc in services:
-        if installed["services"].get(svc) == "unbekannt":
-            continue  # nicht installiert
-        code, out = await run("sudo", "-n", "/usr/bin/systemctl", "restart", svc, timeout=60)
-        if code != 0:
-            failed.append(f"{svc}: {out.strip()[:80]}")
+    failed = await app.restart_services(action)
     return web.json_response({"ok": not failed, "output": "; ".join(failed)})
+
+
+@routes.post("/api/system/mode")
+async def system_mode(request):
+    """Betriebsart wechseln: {"profile": "home|car|case|satellite|full", "dsp": bool?, "multiroom": "off|server|client"?}.
+
+    Ruft scripts/mode.sh (sudo), das install.sh --update mit der neuen Auswahl im Hintergrund startet;
+    soundpi-core wird dabei neu gestartet. Antwort kommt sofort, Fortschritt über /api/system (mode_switch).
+    """
+    app = sp(request)
+    data = await body(request)
+    profile = str(data.get("profile") or "")
+    if profile not in config.MODES:
+        raise web.HTTPBadRequest(text=f"Unbekannte Betriebsart: {profile}")
+    args = [profile]
+    if "dsp" in data and data["dsp"] is not None:
+        args.append("--dsp" if data["dsp"] else "--no-dsp")
+    if data.get("multiroom"):
+        if data["multiroom"] not in ("off", "server", "client"):
+            raise web.HTTPBadRequest(text="multiroom: off, server oder client")
+        args += ["--multiroom", str(data["multiroom"])]
+    if app.demo:
+        app.profile = profile
+        app.changed()
+        return web.json_response({"ok": True, "demo": True, "profile": profile})
+    if not app.install_info()["switchable"]:
+        raise web.HTTPServiceUnavailable(text="Wechsel der Betriebsart nicht eingerichtet (scripts/mode.sh fehlt)")
+    if app.is_playing():
+        await app.player.command("pause")
+    code, out = await run("sudo", "-n", MODE_SCRIPT, *args, timeout=30)
+    return web.json_response({"ok": code == 0, "output": out.strip(), "profile": profile})
 
 
 def make_app(cfg: dict, demo: bool = False) -> web.Application:
@@ -842,6 +1004,8 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(usb_routes)
     app.add_routes(multiroom_routes)
     app.add_routes(measure_routes)
+    app.add_routes(handsfree_routes)
+    app.add_routes(btout_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

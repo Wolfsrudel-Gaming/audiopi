@@ -11,12 +11,13 @@ ask() { local a; read -r -p "? $1 [j/N] " a </dev/tty || a=""; [[ "$a" =~ ^[jJyY
 systemctl disable --now soundpi-car soundpi-voice soundpi-core soundpi-camilladsp soundpi-mixer \
   soundpi-squeezelite soundpi-music-assistant soundpi-tidal-connect soundpi-update.timer 2>/dev/null || true
 systemctl disable --now soundpi-update-listen.service 2>/dev/null || true
+systemctl stop soundpi-mode.service 2>/dev/null || true
 rm -f /etc/systemd/system/soundpi-update.service /etc/systemd/system/soundpi-update-now.service /etc/systemd/system/soundpi-update-listen.service \
   /etc/systemd/system/soundpi-update.timer /etc/soundpi/install.conf
 rm -f /etc/systemd/system/soundpi-{camilladsp,car}.service /etc/udev/rules.d/99-soundpi-usb.rules \
   /etc/modules-load.d/soundpi-aloop.conf /etc/modprobe.d/soundpi-aloop.conf \
   /etc/systemd/journald.conf.d/soundpi.conf /usr/lib/systemd/system-shutdown/soundpi-ignition-check \
-  /etc/soundpi/car-ignition.env
+  /etc/soundpi/car-ignition.env /etc/soundpi/asound-sink.conf
 rm -f /etc/systemd/system/soundpi-{core,voice,mixer,squeezelite,music-assistant,tidal-connect}.service \
   /etc/systemd/system/bluealsa.service.d/soundpi.conf /etc/systemd/system/bluealsa-aplay.service.d/soundpi.conf \
   /etc/sudoers.d/soundpi /etc/tmpfiles.d/soundpi.conf

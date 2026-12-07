@@ -274,7 +274,8 @@ def _pcms(text):
 
 
 @pytest.mark.parametrize("name,send,room_slave", [
-    ("asound-multiroom.conf", "hw:Loopback,0,0", "hw:wm8960soundcard,0"),
+    # ohne DSP spielt der Raum-Mischer auf pcm.soundpi_sink (Include-Datei: HAT oder Bluetooth-Ausgang)
+    ("asound-multiroom.conf", "hw:Loopback,0,0", "soundpi_sink"),
     ("asound-multiroom-dsp.conf", "hw:Loopback,0,1", "hw:Loopback,0,0"),
 ])
 def test_asound_multiroom_variants(name, send, room_slave):
@@ -289,6 +290,8 @@ def test_asound_multiroom_variants(name, send, room_slave):
     assert 'slave.pcm "soundpi_send"' in body.split("pcm.music {")[1].split("\n}\n")[0]
     assert 'slave.pcm "soundpi_music_vol"' in body.split("pcm.room {")[1].split("\n}\n")[0]
     assert f'pcm "{room_slave}"' in body.split("pcm.soundpi_dmix {")[1].split("\n}\n")[0]
+    if room_slave == "soundpi_sink":
+        assert "</etc/soundpi/asound-sink.conf>" in body
     keys = __import__("re").findall(r"ipc_key (\d+)", body)
     assert len(keys) == len(set(keys))          # kein Schlüssel doppelt
 

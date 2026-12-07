@@ -75,6 +75,13 @@ def test_play_with_service(text, query, service):
     ("bluetooth koppeln", "bt_pair"),
     ("mach bluetooth an", "bt_pair"),
     ("bluetooth trennen", "bt_disconnect"),
+    ("anruf annehmen", "call_answer"),
+    ("ran gehen", "call_answer"),
+    ("auflegen", "call_hangup"),
+    ("anruf ablehnen", "call_hangup"),
+    ("gespräch beenden", "call_hangup"),
+    ("wahlwiederholung", "call_redial"),
+    ("ruf nochmal die letzte nummer an", "call_redial"),
 ])
 def test_bluetooth_intents(text, name):
     assert parse(text).name == name

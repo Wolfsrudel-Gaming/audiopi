@@ -115,18 +115,21 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 ├── uninstall.sh
 ├── soundpi/               # Python: core (API+UI-Server), voice (Weckwort+STT), assistant,
 │                          #   intents (deutsche Befehle), player, sources/ (mpd, airplay, spotify, bluetooth),
+│                          #   bluealsa.py (D-Bus zu bluez-alsa), btout.py (BT-Lautsprecher als Ausgang),
+│                          #   handsfree.py (Freisprechen HFP),
 │                          #   dsp/ (CamillaDSP: model, build, manager, api, devices, rew),
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur
-├── config/                # Vorlagen: asound*.conf (4 Varianten: DSP × Multiroom), mpd.conf,
+├── config/                # Vorlagen: asound*.conf (4 Varianten: DSP × Multiroom) + asound-sink.conf, mpd.conf,
 │                          #   shairport-sync.conf, raspotify, snapserver.conf, soundpi*.toml, mics/
 ├── systemd/               # soundpi-core/-voice/-camilladsp/-car/-squeezelite/-music-assistant/
 │                          #   -tidal-connect/-update*.service, dropins/, tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
-│                          #   ma-setup.py/.sh, auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh
+│                          #   ma-setup.py/.sh, ma-native.sh (MA ohne Docker), mode.sh (Betriebsart),
+│                          #   auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh
 ├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (13 Kapitel)
 ├── satellite/esp32/       # ESP32-Satellit: Firmware einrichten, Pin-Merkzettel
 └── tests/                 # pytest (Demo-Modus, nachgebaute Dienste: CamillaDSP, BlueZ, Snapserver)
@@ -143,8 +146,8 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - **Sprache offline:** openWakeWord („Hey Jarvis“) → Vosk small-de (zwei Erkenner parallel:
   frei + Befehlswortschatz) → regelbasierte Intents → Piper (thorsten-medium).
 - **Spotify Connect:** raspotify zeigt Metadaten per onevent-Hook; keine lokale Steuerung möglich.
-- **Streaming (Spotify/Tidal/YouTube Music am Display):** Music Assistant in Docker
-  (`ghcr.io/music-assistant/server:stable`), Player = Squeezelite „Soundpi“ → ALSA `music`.
+- **Streaming (Spotify/Tidal/YouTube Music am Display):** Music Assistant (ohne Docker, siehe unten;
+  Rückfall Docker `ghcr.io/music-assistant/server:stable`), Player = Squeezelite „Soundpi“ → ALSA `music`.
   Eigener WebSocket-Client `soundpi/ma_client.py`, weil `music-assistant-client` Python ≥ 3.13 braucht
   (Bookworm hat 3.11). Installer legt Admin `soundpi` per `POST /setup` an (nur in den ersten
   15 Min. nach MA-Start möglich), Token in `/var/lib/soundpi/ma-token` (1 Jahr, Core erneuert),
@@ -152,9 +155,36 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - **Tidal Connect:** inoffiziell, GioF71/tidal-connect (gepinnter Commit) + Image
   `edgecrush3r/tidal-connect` (armhf), `--ipc host` für gemeinsames dmix, eigene asound.conf.
   Liefert keine Metadaten.
-- **Bluetooth:** bluez-alsa (`bluealsa -p a2dp-sink`, `bluealsa-aplay --pcm=music`), Titel/Steuerung
-  per dbus-fast über BlueZ MediaPlayer1, eigener Agent (NoInputNoOutput, nur im Kopplungsmodus).
-  PipeWire-Bluetooth der Desktop-Sitzung ist abgeschaltet (WirePlumber).
+- **Bluetooth:** bluez-alsa (`bluealsa -S -p a2dp-sink -p a2dp-source -p hfp-hf`, `bluealsa-aplay
+  --pcm=music`), Titel/Steuerung per dbus-fast über BlueZ MediaPlayer1, eigener Agent (NoInputNoOutput,
+  nur im Kopplungsmodus oder für selbst angestoßene Kopplungen). Lautsprecher-Suche/Kopplung vom Pi
+  aus (`scan`/`pair` in sources/bluetooth.py). PipeWire-Bluetooth der Desktop-Sitzung ist abgeschaltet
+  (WirePlumber). Nie oFono installieren. Trixie: bluez-alsa 4.3 (mSBC, bluealsa-cli); Bookworm 4.0.
+- **Bluetooth-Ausgang** (`soundpi/btout.py`, gemeinsamer D-Bus-Client `soundpi/bluealsa.py`): dmix kann
+  nicht auf bluealsa spielen → Mischer-Ziel `pcm.soundpi_sink` in `/etc/soundpi/asound-sink.conf`
+  (schreibt der Core, Besitzer soundpi) wird auf `hw:Loopback,0,2` gestellt, `alsaloop -C hw:Loopback,1,2
+  -P bluealsa:DEV=…,PROFILE=a2dp` schiebt den Ton; danach `restart_audio()` (Audio-Dienste neu).
+  Mit DSP: `Dsp.set_output_override({"device":"hw:Loopback,0,2",…})` (nicht in dsp.json, nur
+  Layouts ≤ 2 Kanäle). Lautstärke: `Mixer.on_volume` → bluealsa `Volume` (A2DP 0–127). snd-aloop
+  jetzt immer mit BT (`pcm_substreams=3`: 0 CamillaDSP, 1 Snapserver, 2 Bluetooth-Ausgang).
+- **Freisprechen** (`soundpi/handsfree.py`): bluealsa RFCOMM1.Open() → AT-Kanal (RING, +CLIP, +CIEV;
+  ATA, AT+CHUP, ATD, AT+BLDN; Init AT+CIND=?/AT+CIND?/AT+CLIP=1), SCO-PCMs `hfphf/source|sink`
+  über zwei `arecord | aplay`-Ketten an `voice`/`mic` (S16_LE mono, Rate vom PCM), Klingelton
+  `ring.wav`, Ducking an, `state.listen` False im Gespräch. API `/api/call/*`, Intents
+  `call_answer|call_hangup|call_redial`. Pi-4-internes BT: SCO über HCI (bthelper); USB-Klon-Dongles
+  liefern oft kein SCO.
+- **Music Assistant ohne Docker** (`scripts/ma-native.sh`, Standard auf Trixie/aarch64, sonst
+  `--ma-docker`): uv (`/opt/soundpi/venv/bin/uv`) installiert Python 3.14 + Wheel 2.10.15 aus dem
+  GitHub-Release nach `/opt/soundpi/ma` (Besitzer soundpi, MA installiert Anbieter-Pakete zur Laufzeit
+  selbst), go-librespot 0.9.0 (SHA-256 aus dem MA-Dockerfile) nach /usr/local/bin, cliairplay optional,
+  torch-CPU-Index, ffmpeg ≥ 7 aus Trixie. Unit `soundpi-music-assistant.service` (nativ) bzw.
+  `soundpi-music-assistant-docker.service`. Nie aus dem Git-Quelltext bauen (app_secrets.json fehlt).
+- **Vollpaket + Betriebsart:** `install.sh --profile full` setzt `FULL=1` (bleibt) und installiert alle
+  Bausteine unabhängig von der Betriebsart. Umschalten am Display: `POST /api/system/mode` →
+  `sudo scripts/mode.sh <profil> [--dsp|--no-dsp] [--multiroom …]` → `systemd-run --unit soundpi-mode
+  install.sh --update --profile …` (Kommandozeilen-Auswahl wird auch im Update in config.toml/
+  install.conf geschrieben). Profil `full` in config.py = wie `case` (DSP an, Fahr-Ansicht per
+  Schalter); `config.MODES` listet die Betriebsarten.
 - **Kindermodus:** eigene Seite `ui/kids.html` (Route `/kids`, `/` leitet um, solange aktiv),
   Logik in `soundpi/kids.py`, Einstellungen in `/var/lib/soundpi/kids.json`. Max. 6 Kacheln
   (radio/library/streaming), Lautstärke-Grenze in `Soundpi.set_volume`, Sprache aus über
@@ -233,6 +263,13 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Hauptoberfläche: Karte „Netz / WLAN“ in System (Suchen, Verbinden mit Tastatur, Vergessen,
       Getaktet, Adresse + hostname.local, Hinweis DHCP-Reservierung); README: WLAN, Umzug Pi 4 → Pi 5
       (2026-12-05; Demo im Browser getestet)
+- [x] Bluetooth-Lautsprecher als Ausgang, Freisprechen (HFP-HF), Music Assistant ohne Docker,
+      Vollpaket `--profile full` + Betriebsart-Umschalter am Display, Speicheranzeige,
+      Lautsprecher-Suche/Kopplung vom Pi aus (2026-12-07; pytest gegen nachgebautes bluealsa/
+      Handy-Socket, Oberflächen im Browser)
+- [ ] Offen auf echter Hardware: Bluetooth-Ausgang (alsaloop-Puffer, AVRCP-Lautstärke), Freisprechen
+      (SCO am Pi-4-BT, Echo, Mikro-Pegel, +CLIP je Handy), ma-native.sh (Dauer der Installation,
+      aiolibdatachannel-Übersetzung, go-librespot), mode.sh-Wechsel Ende-zu-Ende
 - [ ] Offen auf echter Hardware (Plattform): CamillaDSP-Konfiguration vom echten Programm annehmen
       lassen, Loopback-Kette + Takt (S32_LE-Annahme des WM8960), lgpio/GPIO-Schaltungen, gpio-poweroff-
       Polung, nmcli/udev, Pi 5 im Koffer (gpiochip4, PSU_MAX_CURRENT), snapclient findet PCM `room`/`music`,

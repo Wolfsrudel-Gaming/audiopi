@@ -1,19 +1,26 @@
 [Unit]
-Description=Soundpi: Music Assistant (Spotify, Tidal, YouTube Music) in Docker
-After=docker.service network-online.target
-Requires=docker.service
+Description=Soundpi: Music Assistant (Spotify, Tidal, YouTube Music) – ohne Docker
+After=network-online.target sound.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStartPre=-/usr/bin/docker rm -f soundpi-music-assistant
-ExecStart=/usr/bin/docker run --rm --name soundpi-music-assistant --network host \
-  -v /var/lib/soundpi/music-assistant:/data \
-  ghcr.io/music-assistant/server:stable
-ExecStop=/usr/bin/docker stop -t 20 soundpi-music-assistant
+User=soundpi
+Group=audio
+# Eigene Python-3.14-Umgebung (scripts/ma-native.sh); Music Assistant lädt Zusatzpakete einzelner
+# Anbieter zur Laufzeit mit uv nach, deshalb gehört /opt/soundpi/ma dem Benutzer soundpi.
+Environment=VIRTUAL_ENV=/opt/soundpi/ma/venv
+Environment=PATH=/opt/soundpi/ma/venv/bin:/opt/soundpi/venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=UV_PYTHON_INSTALL_DIR=/opt/soundpi/ma/python
+Environment=UV_CACHE_DIR=/var/lib/soundpi/music-assistant/.uv-cache
+Environment=URLLIB3_NO_OVERRIDE=1
+Environment=HOME=/var/lib/soundpi/music-assistant
+ExecStart=/opt/soundpi/ma/venv/bin/mass --data-dir /var/lib/soundpi/music-assistant --cache-dir /var/lib/soundpi/music-assistant/.cache --log-level info
 Restart=on-failure
 RestartSec=10
-TimeoutStartSec=600
+TimeoutStopSec=30
+# Music Assistant öffnet viele Dateien/Verbindungen (Metadaten, Streams)
+LimitNOFILE=16384
 
 [Install]
 WantedBy=multi-user.target

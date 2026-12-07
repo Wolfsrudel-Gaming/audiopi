@@ -36,6 +36,12 @@ services = ["spotify", "tidal", "ytmusic"]
 [bluetooth]
 enabled = true
 pair_timeout = 120            # Sekunden sichtbar nach "Handy koppeln"
+output = true                 # Bluetooth-Lautsprecher/Kopfhörer als Ausgang wählbar (System → Bluetooth)
+loop_opts = "-t 200000"       # Puffer des Bluetooth-Ausgangs in µs; bei Aussetzern 300000 … 500000
+
+[handsfree]
+enabled = true                # Freisprechen über das gekoppelte Handy (Anruf am Display, Sprachbefehle)
+ring = true                   # Klingelton über den Lautsprecher
 
 [ui]
 idle_clock_after = 90         # Sekunden Pause -> große Uhr

@@ -422,3 +422,22 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .netlist li .netbtns button { height: 32px; padding: 0 10px; border-radius: 16px; background: var(--panel-2); font-size: 13px; font-weight: 600; }
 .netlist li .netbtns button.danger { background: var(--danger); color: #fff; }
 .netlist li.empty { color: var(--muted); cursor: default; }
+
+/* --- Telefonat (Freisprechen) ------------------------------------------------------ */
+.call { background: rgba(4, 10, 14, .94); gap: 10px; }
+.call-icon svg { font-size: 96px; color: var(--accent); }
+.call[data-status="incoming"] .call-icon svg { animation: shake .6s infinite; }
+.call h2 { font-size: 40px; }
+.call p { font-size: 22px; color: var(--muted); min-height: 30px; }
+.call-btns { display: flex; gap: 16px; align-items: center; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
+.call .btn.huge.danger { background: var(--danger); color: #fff; }
+.chip.call-active svg { color: var(--ok); }
+.btlist li { flex-wrap: wrap; }
+.btlist li .btbtns { flex-basis: 100%; display: flex; gap: 8px; justify-content: flex-end; }
+.btlist li .btbtns button, .btlist li button { height: 34px; padding: 0 12px; border-radius: 10px; background: var(--panel-2); font-size: 14px; font-weight: 600; }
+.btlist li button.on { background: var(--accent); color: var(--accent-ink); }
+.btlist li small { color: var(--muted); font-size: 13px; }
+.btlist li.found { cursor: pointer; }
+.btlist li.found:active { background: var(--panel-2); }
+#mode-chips button.on, #mode-mr button.on { background: var(--accent); color: var(--accent-ink); }
+#mode-chips button:disabled, #mode-mr button:disabled { opacity: .4; }

@@ -281,3 +281,13 @@ svg.icon { width: 1em; height: 1em; fill: currentColor; display: block; flex: no
   max-width: 900px; padding: 14px 24px; border-radius: 16px;
   background: var(--text); color: var(--bg); font-size: 22px; font-weight: 600; text-align: center;
 }
+
+/* Telefonat (Freisprechen) */
+.call-box { align-items: center; }
+.call-box .call-icon svg { font-size: 72px; color: var(--accent); }
+.call-box p.muted { font-size: 20px; font-weight: 500; }
+.call-box .dialog-btns { width: 100%; }
+.call-box .btn.danger { background: var(--danger); color: #fff; border-color: transparent; }
+#call[data-status="incoming"] .call-icon svg { animation: ring .6s infinite; }
+@keyframes ring { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+.list li.found { border-style: dashed; }

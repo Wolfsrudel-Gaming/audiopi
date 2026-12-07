@@ -8,6 +8,7 @@ const ICONS = {
   prev: "M6 6h2v12H6zm3.5 6l8.5 6V6z",
   stop: "M6 6h12v12H6z",
   mic: "M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11h-2z",
+  phone: "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
   micoff: "M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z",
   vol: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 8v8a4.5 4.5 0 002.5-4zM14 3.23v2.06a7 7 0 010 13.42v2.06A9 9 0 0014 3.23z",
   voloff: "M16.5 12A4.5 4.5 0 0014 8v2.18l2.45 2.45a4.2 4.2 0 00.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12a9 9 0 00-7-8.77v2.06A7 7 0 0119 12zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a9 9 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z",
@@ -111,6 +112,7 @@ function applyState(st) {
   renderTimers();
   renderStations();
   renderBluetooth();
+  renderCall();
   renderKids();
   renderNet();
   $("#mic").classList.toggle("muted", st.mic_muted);
@@ -427,27 +429,62 @@ function initKeyboard() {
 
 /* --- Bluetooth -------------------------------------------------------------------- */
 let pairTimer = null;
+const BT_KIND = { speaker: "Lautsprecher/Kopfhörer", phone: "Handy", other: "Gerät" };
+function btOutputFor(path) {
+  const o = S.bt_output;
+  return !!(o && o.active && (o.device === path || (o.device && o.device.path === path)));
+}
 function renderBluetooth() {
   const bt = S.bluetooth;
-  const btn = $("#bt-pair");
+  const btn = $("#bt-pair"), scan = $("#bt-scan");
   if (!bt || !bt.available) {
     $("#bt-status").textContent = bt ? `Nicht verfügbar – ${bt.status}` : "Nicht eingerichtet";
-    $("#bt-devices").innerHTML = "";
-    btn.disabled = true;
+    $("#bt-devices").innerHTML = ""; $("#bt-found").innerHTML = "";
+    $("#bt-found-title").classList.add("hidden");
+    $("#bt-out").textContent = ""; $("#bt-call").textContent = "";
+    btn.disabled = true; scan.disabled = true;
     return;
   }
-  btn.disabled = false;
+  btn.disabled = false; scan.disabled = !!bt.scanning;
   const connected = bt.devices.filter((d) => d.connected);
   $("#bt-status").textContent = bt.pairing
     ? `Sichtbar als „${bt.name}“ – jetzt am Handy unter Bluetooth „${bt.name}“ wählen.`
-    : connected.length ? `Verbunden mit ${connected.map((d) => d.name).join(", ")}` : "Bereit. Zum ersten Verbinden auf „Handy koppeln“ tippen.";
+    : bt.pairing_with ? "Kopplung läuft …"
+    : connected.length ? `Verbunden mit ${connected.map((d) => d.name).join(", ")}`
+    : "Bereit. Handy: „Handy koppeln“, dann am Handy wählen. Lautsprecher: in Kopplungsmodus bringen, dann „Lautsprecher suchen“.";
   btn.classList.toggle("pairing", bt.pairing);
   $("span", btn).textContent = bt.pairing ? `Sichtbar (${bt.pairing_left} s) – beenden` : "Handy koppeln";
-  $("#bt-devices").innerHTML = bt.devices.map((d) => `<li class="${d.connected ? "active" : ""}"><i></i>${esc(d.name)}
-    ${d.connected ? `<button data-bt="disconnect" data-path="${esc(d.path)}">Trennen</button>`
-                  : `<button data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</li>`).join("");
+  $("span", scan).textContent = bt.scanning ? `Suche läuft (${bt.scan_left} s)` : "Lautsprecher suchen";
+  const out = S.bt_output;
+  $("#bt-devices").innerHTML = bt.devices.map((d) => {
+    const isOut = btOutputFor(d.path);
+    const outBtn = d.kind === "speaker" && out && out.available !== false
+      ? `<button data-bt="output" data-path="${esc(d.path)}" class="${isOut ? "on" : ""}">${isOut ? "Ausgang aus" : "Als Ausgang"}</button>` : "";
+    return `<li class="${d.connected ? "active" : ""}"><i></i>${esc(d.name)} <small>${BT_KIND[d.kind] || ""}${isOut ? " · spielt Soundpi-Ton" : ""}</small>
+    <span class="btbtns">${outBtn}${d.connected ? `<button data-bt="disconnect" data-path="${esc(d.path)}">Trennen</button>`
+                  : `<button data-bt="connect" data-path="${esc(d.path)}">Verbinden</button><button data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</span></li>`;
+  }).join("");
+  const found = bt.found || [];
+  $("#bt-found-title").classList.toggle("hidden", !found.length && !bt.scanning);
+  $("#bt-found-title").textContent = found.length ? "Gefunden – zum Koppeln antippen:" : "Suche … (Lautsprecher muss im Kopplungsmodus sein)";
+  $("#bt-found").innerHTML = found.map((d) => `<li class="found" data-bt="pair" data-path="${esc(d.path)}"><i></i>${esc(d.name)}
+    <small>${BT_KIND[d.kind] || ""}${d.rssi != null ? ` · Signal ${d.rssi} dBm` : ""}</small></li>`).join("");
+  if (!out) $("#bt-out").textContent = "";
+  else if (out.available === false) $("#bt-out").textContent = `Bluetooth-Ausgang: ${out.problem || "nicht verfügbar"}`;
+  else if (out.mode === "unsupported") $("#bt-out").textContent = `Bluetooth-Ausgang: ${out.problem || "in dieser Betriebsart nicht möglich"}`;
+  else if (out.active) $("#bt-out").textContent = `Ausgang: ${(out.device && out.device.name) || "Bluetooth-Lautsprecher"}${out.running ? " – Ton läuft über Bluetooth." : " – wird verbunden …"}${out.problem ? ` (${out.problem})` : ""}`;
+  else $("#bt-out").textContent = "Ausgang: Lautsprecher am Soundpi. Ein gekoppelter Bluetooth-Lautsprecher lässt sich oben „Als Ausgang“ wählen.";
+  const c = S.call;
+  $("#bt-call").textContent = !c ? "" : c.available === false ? `Freisprechen: ${c.problem || "kein Handy mit Telefonprofil verbunden"}`
+    : `Freisprechen bereit${c.phone ? ` (${c.phone})` : ""}: Anrufe erscheinen am Display, Sprachbefehl „Anruf annehmen“ / „Auflegen“.`;
+  $("#btout-chip").classList.toggle("hidden", !(out && out.active));
   clearTimeout(pairTimer);
-  if (bt.pairing) pairTimer = setTimeout(() => { if (S.bluetooth) { S.bluetooth.pairing_left = Math.max(0, S.bluetooth.pairing_left - 1); S.bluetooth.pairing = S.bluetooth.pairing_left > 0; renderBluetooth(); } }, 1000);
+  if (bt.pairing || bt.scanning) pairTimer = setTimeout(() => {
+    if (!S.bluetooth) return;
+    S.bluetooth.pairing_left = Math.max(0, S.bluetooth.pairing_left - 1); S.bluetooth.pairing = S.bluetooth.pairing_left > 0;
+    S.bluetooth.scan_left = Math.max(0, (S.bluetooth.scan_left || 0) - 1); S.bluetooth.scanning = S.bluetooth.scan_left > 0;
+    renderBluetooth();
+  }, 1000);
 }
 function initBluetooth() {
   $("#bt-pair").onclick = safe(async () => {
@@ -455,10 +492,105 @@ function initBluetooth() {
     await api("/api/bluetooth/pairing", { on });
     if (on) toast(`Am Handy unter Bluetooth „${S.bluetooth.name}“ wählen`);
   });
-  $("#bt-devices").addEventListener("click", safe(async (e) => {
+  $("#bt-scan").onclick = safe(async () => {
+    await api("/api/bluetooth/scan", { seconds: 15 });
+    toast("Lautsprecher in den Kopplungsmodus bringen – Treffer erscheinen gleich");
+  });
+  const onBt = safe(async (e) => {
     const b = e.target.closest("[data-bt]"); if (!b) return;
-    if (b.dataset.bt === "forget" && !(await confirmDialog("Gerät entfernen?"))) return;
-    await api(`/api/bluetooth/${b.dataset.bt}`, { path: b.dataset.path });
+    const act = b.dataset.bt, path = b.dataset.path;
+    if (act === "forget" && !(await confirmDialog("Gerät entfernen?"))) return;
+    if (act === "pair") { toast("Kopplung läuft …"); await api("/api/bluetooth/pair", { path }); toast("Gekoppelt"); return; }
+    if (act === "connect") { await api("/api/bluetooth/pair", { path }); return; }
+    if (act === "output") {
+      const on = !btOutputFor(path);
+      await api("/api/bluetooth/output", { path: on ? path : null });
+      toast(on ? "Ton geht jetzt an den Bluetooth-Lautsprecher" : "Ton wieder am Soundpi");
+      return;
+    }
+    await api(`/api/bluetooth/${act}`, { path });
+  });
+  $("#bt-devices").addEventListener("click", onBt);
+  $("#bt-found").addEventListener("click", onBt);
+}
+
+/* --- Telefonat (Freisprechen) ------------------------------------------------------ */
+let callHidden = false, callTimer = null;
+const CALL_TITLE = { incoming: "Eingehender Anruf", outgoing: "Anruf wird aufgebaut …", active: "Telefonat" };
+function fmtCall(sec) { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; }
+function renderCall() {
+  const c = S.call;
+  const live = !!(c && c.status && c.status !== "idle");
+  const ov = $("#call");
+  $("#call-chip").classList.toggle("hidden", !live);
+  $("#call-chip").classList.toggle("call-active", live && c.status === "active");
+  clearTimeout(callTimer);
+  if (!live) { ov.classList.add("hidden"); callHidden = false; return; }
+  if (c.status === "incoming") { callHidden = false; wake(); }
+  ov.classList.toggle("hidden", callHidden);
+  ov.dataset.status = c.status;
+  $("#call-title").textContent = CALL_TITLE[c.status] || "Anruf";
+  const who = [c.name, c.number].filter(Boolean).join(" · ") || "Unbekannte Nummer";
+  const dur = c.status === "active" && c.since ? ` · ${fmtCall(Date.now() / 1000 - clockOffset - c.since)}` : "";
+  $("#call-sub").textContent = `${who}${dur}${c.phone ? ` · über ${c.phone}` : ""}${c.audio ? "" : c.status === "active" ? " · Ton noch am Handy" : ""}`;
+  $("#call-answer").classList.toggle("hidden", c.status !== "incoming");
+  $("#call-hangup").textContent = c.status === "incoming" ? "Ablehnen" : "Auflegen";
+  $("span", $("#call-chip")).textContent = c.status === "active" ? `Telefonat${dur}` : CALL_TITLE[c.status];
+  if (c.status === "active") callTimer = setTimeout(renderCall, 1000);
+}
+function initCall() {
+  $("#call-answer").onclick = safe(async () => { const r = await api("/api/call/answer", {}); if (r && r.ok === false) toast(r.message || "Annehmen nicht möglich"); });
+  $("#call-hangup").onclick = safe(async () => { const r = await api("/api/call/hangup", {}); if (r && r.ok === false) toast(r.message || "Auflegen nicht möglich"); });
+  $("#call-hide").onclick = () => { callHidden = true; renderCall(); };
+  $("#call-chip").onclick = () => { callHidden = false; renderCall(); };
+}
+
+/* --- Betriebsart (System) ----------------------------------------------------------- */
+let modeInfo = null, modeSwitch = null, modeTimer = null;
+const MODE_SHORT = { home: "Zuhause", car: "Auto", case: "Koffer", satellite: "Raum-Empfänger", full: "Vollpaket" };
+function renderMode() {
+  const card = $("#mode-card");
+  if (!modeInfo) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const m = modeInfo, running = !!(modeSwitch && modeSwitch.running);
+  const modes = Object.keys(m.modes || MODE_SHORT);
+  $("#mode-chips").innerHTML = modes.map((k) => `<button data-mode="${k}" class="${k === m.profile ? "on" : ""}" ${running ? "disabled" : ""} title="${esc((m.modes || {})[k] || "")}">${MODE_SHORT[k] || k}</button>`).join("");
+  $("#mode-dsp").classList.toggle("on", !!m.dsp);
+  $("#mode-dsp").disabled = running;
+  $("#mode-mr").innerHTML = [["off", "aus"], ["server", "Zentrale"], ["client", "Empfänger"]].map(([k, l]) =>
+    `<button data-mr="${k}" class="${k === m.multiroom ? "on" : ""}" ${running ? "disabled" : ""}>${l}</button>`).join("");
+  $("#mode-info").textContent = running ? "Betriebsart wird gewechselt – Dienste starten gleich neu, das dauert ein bis zwei Minuten …"
+    : modeSwitch && modeSwitch.state === "failed" ? "Der letzte Wechsel ist fehlgeschlagen – Protokoll: journalctl -u soundpi-mode"
+    : `${(m.modes || {})[m.profile] || m.profile}${m.full ? " · Vollpaket: alle Bausteine sind installiert." : ""}`;
+  $("#mode-note").textContent = m.switchable === false ? "Umschalten am Display ist nicht eingerichtet (Installer erneut ausführen)."
+    : m.full ? "Umschalten dauert ein bis zwei Minuten; Musik stoppt dabei kurz."
+    : "Umschalten lädt fehlende Bausteine nach (Internet nötig) und dauert einige Minuten. Mit „Vollpaket“ ist alles vorinstalliert.";
+  clearTimeout(modeTimer);
+  if (running) modeTimer = setTimeout(loadSystem, 5000);
+}
+async function changeMode(body, text) {
+  if (!(await confirmDialog(text))) return;
+  const r = await api("/api/system/mode", body);
+  if (r.ok === false) { toast(r.output || "Wechsel nicht gestartet"); return; }
+  toast("Wechsel gestartet – bitte warten");
+  modeSwitch = { running: true, state: "activating" }; renderMode();
+  setTimeout(loadSystem, 3000);
+}
+function initMode() {
+  $("#mode-chips").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-mode]"); if (!b || !modeInfo || b.dataset.mode === modeInfo.profile) return;
+    await changeMode({ profile: b.dataset.mode }, `Betriebsart auf „${MODE_SHORT[b.dataset.mode] || b.dataset.mode}“ umstellen? Dienste starten neu, die Musik stoppt kurz.`);
+  }));
+  $("#mode-dsp").onclick = safe(async () => {
+    if (!modeInfo) return;
+    const on = !modeInfo.dsp;
+    await changeMode({ profile: modeInfo.profile, dsp: on }, on ? "Klangprozessor einschalten? Equalizer, Weichen und Einmessen werden verfügbar; Dienste starten neu."
+      : "Klangprozessor ausschalten? Lautstärke läuft dann direkt am HAT; Dienste starten neu.");
+  });
+  $("#mode-mr").addEventListener("click", safe(async (e) => {
+    const b = e.target.closest("[data-mr]"); if (!b || !modeInfo || b.dataset.mr === modeInfo.multiroom) return;
+    const l = { off: "aus", server: "Zentrale (verteilt Musik an weitere Räume, ca. 0,6 s Verzögerung)", client: "Empfänger" }[b.dataset.mr];
+    await changeMode({ profile: modeInfo.profile, multiroom: b.dataset.mr }, `Multiroom auf „${l}“ stellen? Dienste starten neu.`);
   }));
 }
 
@@ -765,6 +897,7 @@ async function loadSystem() {
   let info;
   try { info = await api("/api/system"); } catch (e) { return; }
   netIp = info.ip || null; if (info.hostname) netHost = info.hostname; renderNet();
+  modeInfo = info.install || null; modeSwitch = info.mode_switch || null; renderMode();
   const throttled = info.throttled;
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
@@ -956,6 +1089,8 @@ function init() {
   initUpdate();
   initKeyboard();
   initBluetooth();
+  initCall();
+  initMode();
   initSlider();
   initTimer();
   initSystem();

@@ -248,6 +248,44 @@ class Assistant:
         await bt.disconnect()
         return "Bluetooth getrennt."
 
+    # -- Telefonat (Freisprechen) --------------------------------------------------
+
+    def _call(self):
+        hf = getattr(self.app, "handsfree", None)
+        if hf is None or not hf.snapshot().get("available"):
+            return None
+        return hf
+
+    async def _i_call_answer(self) -> str:
+        hf = self._call()
+        if hf is None:
+            return "Es ist kein Handy zum Telefonieren verbunden."
+        try:
+            await hf.answer()
+        except ValueError as exc:   # CallError
+            return str(exc)
+        return ""   # keine Sprachausgabe ins Gespräch hinein
+
+    async def _i_call_hangup(self) -> str:
+        hf = self._call()
+        if hf is None:
+            return "Es läuft kein Telefonat."
+        try:
+            await hf.hangup()
+        except ValueError as exc:
+            return str(exc)
+        return "Aufgelegt."
+
+    async def _i_call_redial(self) -> str:
+        hf = self._call()
+        if hf is None:
+            return "Es ist kein Handy zum Telefonieren verbunden."
+        try:
+            await hf.redial()
+        except ValueError as exc:
+            return str(exc)
+        return "Ich rufe die letzte Nummer an."
+
     # -- Info ---------------------------------------------------------------------
 
     async def _i_now_playing(self) -> str:

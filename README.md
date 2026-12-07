@@ -38,7 +38,8 @@ eigene Einstellungen bleiben). Danach einmal neu starten – fertig.
 
 Optionen: `--no-voice` (ohne Sprachsteuerung), `--no-kiosk` (keine Vollbild-Oberfläche),
 `--no-boot-config` (config.txt nicht anfassen), `--no-streaming` (ohne Music Assistant),
-`--no-tidal` (ohne Tidal Connect), `--no-bluetooth`, `--no-auto-update`. Entfernen: `sudo ./uninstall.sh`.
+`--no-tidal` (ohne Tidal Connect), `--no-bluetooth`, `--no-auto-update`, `--ma-docker` (Music Assistant
+in Docker statt in eigener Python-Umgebung). Entfernen: `sudo ./uninstall.sh`.
 
 Rollen und Erweiterungen:
 
@@ -50,9 +51,21 @@ Rollen und Erweiterungen:
 | `sudo ./install.sh --profile case` | Sound-Koffer: Klangprozessor an, Soundkarte und Live-Eingang am Display wählbar, Fahr-Ansicht per Schalter – [docs/koffer](docs/koffer/README.md) |
 | `sudo ./install.sh --multiroom server` | dieser Soundpi wird Multiroom-Zentrale (Snapcast) – [docs/multiroom](docs/multiroom/README.md) |
 | `sudo ./install.sh --profile satellite --multiroom-server soundpi.local` | Empfänger in einem weiteren Raum (zweiter Pi; ESP32-Variante siehe Doku) |
+| `sudo ./install.sh --profile full` | **Vollpaket:** alle Bausteine werden installiert (Klangprozessor, Fahrzeug-Dienst, Snapcast, Einmessen, Bluetooth-Ausgang, Freisprechen, Music Assistant). Die Betriebsart wird danach am Display gewählt – siehe unten |
 
 Die Auswahl wird in `/etc/soundpi/install.conf` gemerkt; ein erneuter Aufruf ohne Optionen ist
 ein Update mit denselben Einstellungen.
+
+### Betriebsart am Display wechseln
+
+Unter **System → Betriebsart** lässt sich jederzeit zwischen *Zuhause*, *Auto*, *Koffer*,
+*Raum-Empfänger* und *Vollpaket* umschalten, der Klangprozessor ein- und ausschalten und die
+Multiroom-Rolle (aus / Zentrale / Empfänger) wählen. Dahinter läuft `install.sh --update` mit der
+neuen Auswahl als Hintergrund-Einheit `soundpi-mode` (Protokoll: `journalctl -u soundpi-mode`):
+Dienste und `/etc/asound.conf` werden umgestellt, der Core startet neu – ein bis zwei Minuten,
+die Musik stoppt kurz. Mit dem **Vollpaket** ist alles vorinstalliert; sonst lädt der Wechsel
+fehlende Pakete nach (Internet nötig). Boot-Dateien werden dabei nie angefasst; für das echte
+Autoradio (gpio-poweroff) einmal `sudo ./install.sh --profile car` von Hand ausführen.
 
 ### Automatische Updates
 
@@ -129,6 +142,17 @@ Diese Anmeldung läuft gelegentlich ab und muss dann erneuert werden.
     koppeln** antippen (oder „Bluetooth koppeln“ sagen), dann am Handy „Soundpi“ wählen.
     Danach verbindet sich das Handy direkt. Titel, Play/Pause und Skip gehen auch am Display.
   - AirPlay (iPhone/Mac): „Soundpi“ wählen.
+- **Bluetooth-Lautsprecher oder Kopfhörer als Ausgang:** Lautsprecher in den Kopplungsmodus
+  bringen, **System → Bluetooth → Lautsprecher suchen**, Treffer antippen (koppelt und verbindet),
+  dann **„Als Ausgang“**. Ab da spielt alles (Radio, Streaming, Sprache) über den Bluetooth-
+  Lautsprecher; die Lautstärke-Leiste regelt ihn mit. „Ausgang aus“ → wieder der eigene Lautsprecher.
+  Die Wahl bleibt über Neustarts erhalten; ist der Lautsprecher aus, geht der Ton automatisch
+  zurück an den HAT. (Verzögerung ca. 0,2–0,3 s – für Filme ungeeignet, für Musik egal.)
+- **Freisprechen:** Ist ein Handy gekoppelt, meldet es Anrufe an den Soundpi (Telefonprofil HFP).
+  Ein Anruf erscheint groß am Display – **Annehmen / Ablehnen / Auflegen** – oder per Sprache
+  („Anruf annehmen“, „Auflegen“, „Wahlwiederholung“). Gesprächston über den Lautsprecher, die
+  Mikrofone des HAT nehmen auf; Musik wird dabei leise, der Sprachassistent hört nicht mit.
+  Im Auto ist das die nachgerüstete Freisprecheinrichtung – die Fahr-Ansicht zeigt den Anruf auch.
 - **Radio:** Sender antippen oder sagen. Sender in `/etc/soundpi/config.toml` anpassen.
 - **Eigene Musik:** Dateien nach `/srv/soundpi/music` (bzw. `~/Musik`) kopieren – die Bibliothek
   aktualisiert sich automatisch.
@@ -170,6 +194,7 @@ Mikrofon-Symbol tippen.
 | Musik | „Spiel Musik“, „Spiel Queen“, „Spiel das Album Abbey Road“, „Spiel die Playlist Sonntag“ |
 | Streaming | „Spiel Queen auf Spotify“, „Spiel Adele auf Tidal“, „Spiel die Playlist Chill bei YouTube Music“ |
 | Bluetooth | „Bluetooth koppeln“, „Bluetooth trennen“ |
+| Telefon | „Anruf annehmen“, „Rangehen“, „Auflegen“, „Anruf ablehnen“, „Wahlwiederholung“ |
 | Steuerung | „Stopp“, „Pause“, „Weiter“, „Nächstes Lied“, „Vorheriges Lied“ |
 | Lautstärke | „Lauter“, „Viel leiser“, „Lautstärke auf vierzig“, „Stumm“ |
 | Timer | „Stell einen Timer auf fünf Minuten“, „Timer eine halbe Stunde“, „Wie lange noch?“, „Timer abbrechen“ |
@@ -186,11 +211,12 @@ abschalten – dann wird nichts aufgenommen.
  Spotify/Tidal/YT Music ─► Music Assistant ─► Squeezelite ─┐
  Handy ──Tidal Connect──► tidal-connect (Docker) ──────────┤
  Handy ──Bluetooth──────► bluez-alsa ──────────────────────┤      ┌──── Display (Chromium-Kiosk)
+ Handy ──Telefonat (HFP)─► bluez-alsa ◄─► arecord/aplay ───┤  (Freisprechen: "voice" + "mic")
  Handy ──Spotify──► raspotify ──┐                          │      │  HTTP + WebSocket
  Handy ──AirPlay──► shairport ──┼─► ALSA "music" ◄─────────┘      │
  Radio/Dateien ──► MPD ─────────┘  (Softvol,      ┐               │
-                                     Ducking)     ├─dmix─► WM8960 ─► Lautsprecher / 3,5 mm
-                                     Ducking)     │
+                                     Ducking)     ├─dmix─► pcm.soundpi_sink ─► WM8960 ─► Lautsprecher / 3,5 mm
+                                                  │            └─► hw:Loopback,0,2 ─► alsaloop ─► bluealsa ─► BT-Lautsprecher
                    soundpi-core ─► ALSA "voice" ──┘       ▲
                      │  ▲  (Player, API, Assistent, Piper-TTS)
           Metadaten ─┘  │
@@ -200,11 +226,25 @@ abschalten – dann wird nichts aufgenommen.
 
 - **soundpi-core** (`soundpi/core.py`): Web-Oberfläche, REST/WebSocket-API, verwaltet die Quellen
   (pausiert die anderen, wenn eine startet), führt Sprachbefehle aus und antwortet mit Piper.
-- **Music Assistant** (Docker, `soundpi-music-assistant`): hält die Streaming-Konten; spielt auf
+- **Music Assistant** (`soundpi-music-assistant`): hält die Streaming-Konten; spielt auf
   dem Player „Soundpi“ (`soundpi-squeezelite` → ALSA „music“). soundpi-core spricht dessen
   WebSocket-API über einen eigenen kleinen Client (`soundpi/ma_client.py`, läuft ab Python 3.11).
-- **Bluetooth** (`soundpi/sources/bluetooth.py`): Ton über bluez-alsa, Titel/Steuerung über
-  BlueZ (AVRCP). Gekoppelt wird nur im Kopplungsmodus (2 Minuten), danach gilt das Gerät als vertraut.
+  Läuft **ohne Docker** in einer eigenen Python-3.14-Umgebung unter `/opt/soundpi/ma`
+  (`scripts/ma-native.sh`: uv lädt Python 3.14 nach, das offizielle Wheel aus dem GitHub-Release,
+  go-librespot für Spotify, ffmpeg aus Trixie). Auf Bookworm (ffmpeg 5) oder mit `--ma-docker`
+  bleibt es beim Docker-Image. Tidal Connect bleibt Docker-only.
+- **Bluetooth** (`soundpi/sources/bluetooth.py`, `soundpi/bluealsa.py`): Ton über bluez-alsa mit den
+  Profilen a2dp-sink (Empfang), a2dp-source (Senden) und hfp-hf (Telefon); Titel/Steuerung über
+  BlueZ (AVRCP). Gekoppelt wird nur im Kopplungsmodus (2 Minuten), danach gilt das Gerät als vertraut;
+  Lautsprecher koppelt der Soundpi selbst (Suche → Pair → Trust → Connect).
+  - **Bluetooth-Ausgang** (`soundpi/btout.py`): dmix kann nicht direkt auf bluealsa spielen, deshalb
+    wird das Mischer-Ziel `pcm.soundpi_sink` (`/etc/soundpi/asound-sink.conf`) auf den Loopback-
+    Substream 2 umgestellt und `alsaloop` schiebt den Ton zu `bluealsa:DEV=…,PROFILE=a2dp`; mit
+    Klangprozessor leitet CamillaDSP seinen Ausgang auf denselben Loopback um. Lautstärke geht als
+    AVRCP-Absolutlautstärke an den Lautsprecher.
+  - **Freisprechen** (`soundpi/handsfree.py`): bluez-alsa stellt den RFCOMM-Kanal (AT-Befehle:
+    RING/+CLIP/+CIEV lesen, ATA/AT+CHUP/AT+BLDN senden) und zwei SCO-PCMs; zwei kleine
+    `arecord | aplay`-Ketten verbinden sie mit „voice“ und „mic“. Kein oFono.
 - **soundpi-voice** (`soundpi/voice.py`): Mikrofon → Weckwort → Spracherkennung → `POST /api/voice/command`.
   Zwei Erkenner laufen parallel (freier Text + fester Befehlswortschatz), das macht kurze
   Befehle wie „Stopp“ deutlich zuverlässiger.
@@ -266,6 +306,12 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Streaming-Ansicht leer / „nicht verbunden“ | `systemctl status soundpi-music-assistant soundpi-squeezelite`; Token neu: `sudo /opt/soundpi/scripts/ma-setup.sh` |
 | Tidal Connect taucht nicht auf | `journalctl -u soundpi-tidal-connect -n 50` (inoffiziell – kann durch Tidal-Änderungen ausfallen) |
 | Bluetooth-Ton stockt | WLAN und Bluetooth teilen sich die Antenne des Pi 4 – 5-GHz-WLAN nutzen oder Abstand verringern |
+| Bluetooth-Lautsprecher wird nicht gefunden | Lautsprecher in den Kopplungsmodus (meist Bluetooth-Taste halten); `bluetoothctl scan on` zeigt ihn? Danach „Lautsprecher suchen“ erneut |
+| Ton am Bluetooth-Lautsprecher setzt aus | `[bluetooth] loop_opts = "-t 400000"` in config.toml (größerer Puffer), Abstand verringern, 5-GHz-WLAN |
+| Anruf erscheint nicht | Am Handy beim Soundpi „Anrufe/Telefonaudio“ erlauben; `bluealsa-cli list-pcms` muss `hfphf` zeigen; `dpkg -l ofono` darf nichts liefern (entfernen) |
+| Gespräch ohne Ton | `hciconfig hci0` → SCO-Zähler steigen? Sonst Bluetooth-Firmware/USB-Stick (billige CSR-Klone liefern kein SCO) – Plan B: Original-Dongle |
+| Music Assistant startet nicht (ohne Docker) | `journalctl -u soundpi-music-assistant -n 50`; `sudo /opt/soundpi/scripts/ma-native.sh check`; Ausweg `sudo ./install.sh --ma-docker` |
+| Betriebsart-Wechsel hängt | `journalctl -u soundpi-mode -n 80`; danach `sudo ./install.sh --update` von Hand |
 | Überblick | `/opt/soundpi/scripts/status.sh` |
 
 ## Grenzen (bewusst)
@@ -282,6 +328,10 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
   („Wer war Goethe?“) gehen nicht – das ist ein Kandidat für Phase 3 mit Home Assistant.
 - Das kleine Vosk-Modell versteht deutliche Sprache aus 1–3 m gut; bei Musik in voller Lautstärke
   wird es schwerer (die Musik wird beim Zuhören abgesenkt).
+- **Freisprechen** ist Telefonieren über das gekoppelte Handy (kein eigener Mobilfunk); Telefonbuch
+  und Wählen per Sprache gibt es nicht – nur Annehmen, Auflegen, Wahlwiederholung und Wählen über
+  die API (`POST /api/call/dial`). Mikrofonqualität hängt am WM8960 (Echo im Auto möglich).
 - **Noch nicht auf echter Hardware gelaufen:** Klangprozessor (CamillaDSP auf dem Pi), Fahrzeug-GPIOs,
-  Einmessen mit echtem Mikrofon, Multiroom-Kette, Pi 5 im Koffer. Alles ist gegen nachgebaute Dienste
+  Einmessen mit echtem Mikrofon, Multiroom-Kette, Pi 5 im Koffer, Bluetooth-Ausgang und Freisprechen
+  mit echtem Lautsprecher/Handy, Music Assistant ohne Docker. Alles ist gegen nachgebaute Dienste
   getestet; die offenen Prüfpunkte stehen in der CLAUDE.md unter „Stand“ und am Ende der Doku-Kapitel.

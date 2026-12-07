@@ -70,6 +70,9 @@ class Dsp:
         self.settings: dict = model.defaults()
         self.hw: dict = {}
         self.conf: dict | None = None
+        # Ausgang vorübergehend umgeleitet (Bluetooth-Lautsprecher, siehe set_output_override):
+        # wird nie in die dsp.json geschrieben, wohl aber in die CamillaDSP-Konfigdatei
+        self._out_override: dict | None = None
         try:
             self.presets.load()
             self.systems.load()
@@ -119,10 +122,21 @@ class Dsp:
         self._measure_level = 0.0
         self._measure_saved: tuple[float | None, bool] | None = None
 
+
+    def _effective(self, settings: dict) -> dict:
+        """Einstellungen, wie sie gebaut werden: mit umgeleitetem Ausgang statt der gespeicherten Karte."""
+        if not self._out_override:
+            return settings
+        output = {**settings["hw"]["output"], **self._out_override, "map": []}
+        return {**settings, "hw": {**settings["hw"], "output": output}}
+
+    def _hw_of(self, settings: dict) -> dict:
+        return build.effective_hw(self._effective(settings)["hw"], self.cfg)
+
     def _try_build(self, settings: dict) -> tuple[dict | None, str]:
         """(Konfiguration, "") oder (None, Fehlertext) – baut und prüft, wirft nie."""
         try:
-            conf = build.build_config(settings, self.cfg)
+            conf = build.build_config(self._effective(settings), self.cfg)
         except (ValueError, KeyError, TypeError) as exc:
             return None, str(exc)
         errors = schema.check(conf)
@@ -153,8 +167,7 @@ class Dsp:
             else:
                 log.error("Auch die Standard-Einstellungen ergeben keine Konfiguration: %s", second)
         self.conf = conf
-        self.hw = build.effective_hw(self.settings["hw"], self.cfg) if conf is not None \
-            else model.hw_from_config(self.cfg)
+        self.hw = self._hw_of(self.settings) if conf is not None else model.hw_from_config(self.cfg)
 
     # -- Lebenszyklus -------------------------------------------------------------------
 
@@ -222,6 +235,7 @@ class Dsp:
             "limited": self.limited,
             "test": test["signal"] if test else None,
             "measuring": self._measuring,
+            "output_override": self._out_override is not None,
             "problem": self.problem,
         }
 
@@ -320,6 +334,43 @@ class Dsp:
         volume = getattr(mixer, "volume", None)
         if isinstance(volume, int) and volume > SWITCH_MAX_PERCENT and hasattr(mixer, "set_volume"):
             await mixer.set_volume(SWITCH_MAX_PERCENT)
+
+    async def set_output_override(self, output: dict | None) -> None:
+        """Ausgang vorübergehend umleiten (z. B. auf hw:Loopback,0,2 für einen Bluetooth-Lautsprecher).
+
+        `output` = {"device", "format", "channels"} oder None (zurück auf die eingestellte Karte).
+        Nicht gespeichert; nach einem Neustart setzt btout.py die Umleitung erneut.
+        ValueError, wenn sich damit keine gültige Konfiguration bauen lässt (dann bleibt alles).
+        """
+        new = None
+        if output:
+            new = {"device": str(output.get("device") or ""), "format": str(output.get("format") or ""),
+                   "channels": int(output.get("channels") or 2)}
+            if not new["device"]:
+                raise ValueError("Gerät für die Umleitung fehlt")
+            if model.LAYOUTS.get(self.layout, 2) > new["channels"]:
+                raise ValueError(f"Layout {self.layout} braucht mehr als {new['channels']} Kanäle – "
+                                 "für Bluetooth erst auf Stereo umstellen")
+        if new == self._out_override:
+            return
+        old = self._out_override
+        self._out_override = new
+        conf, problem = self._try_build(self.settings)
+        if conf is None:
+            self._out_override = old
+            raise ValueError(problem)
+        self.conf = conf
+        self.hw = self._hw_of(self.settings)
+        self.problem = ""
+        self._response = None
+        await self._lower_volume()
+        self._schedule(mute=True)
+        await self.flush()
+        self.app.changed()
+
+    @property
+    def output_override(self) -> dict | None:
+        return copy.deepcopy(self._out_override)
 
     async def set_hw(self, partial: dict) -> dict:
         """Hardware-Zuordnung ändern (Teil von hw): prüfen, bauen, leiser drehen, laden, speichern.
@@ -470,7 +521,7 @@ class Dsp:
                     raise ValueError(problem)
             self.settings = new
             self.conf = conf
-            self.hw = build.effective_hw(new["hw"], self.cfg)
+            self.hw = self._hw_of(new)
             self.problem = ""
             self._response = None
             self._schedule(mute)

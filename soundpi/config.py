@@ -37,6 +37,9 @@ DEFAULTS: dict = {
         "volume_step": 8,
         "max_volume": 100,
         "start_volume": 45,
+        # Ausgang des Mischers ohne Klangprozessor: Die Datei legt pcm.soundpi_sink fest (HAT oder,
+        # bei Bluetooth-Ausgang, der Loopback-Substream 2). Schreibt soundpi-core (btout.py).
+        "sink_conf": "/etc/soundpi/asound-sink.conf",
     },
     "mpd": {"host": "127.0.0.1", "port": 6600},
     "airplay": {
@@ -60,6 +63,19 @@ DEFAULTS: dict = {
         "autoconnect": True,
         # Nach dem Verbinden gleich "Play" ans Handy schicken
         "autoplay": False,
+        # Bluetooth-Lautsprecher/-Kopfhörer als Ausgang (bluealsa -p a2dp-source + alsaloop).
+        # Umschalten am Display: System → Bluetooth → „Ausgang“.
+        "output": True,
+        "loop_cmd": "alsaloop",
+        "loop_opts": "-t 200000",        # 200 ms Puffer; bei Aussetzern 300000 … 500000
+    },
+    # Freisprechen: Der Soundpi ist die Freisprecheinrichtung des Handys (bluealsa -p hfp-hf).
+    # Anruf-Ton über "voice" (ungeduckt), Mikrofon über "mic". Nur mit Bluetooth-Empfang.
+    "handsfree": {
+        "enabled": True,
+        "speaker_device": "voice",
+        "mic_device": "mic",
+        "ring": True,                    # Klingelton über den Lautsprecher
     },
     # Klangprozessor CamillaDSP: Equalizer, Loudness, Weichen, Laufzeit, Begrenzer.
     # Alle Quellen -> ALSA "music"/"voice" -> dmix auf Loopback -> CamillaDSP -> DAC.
@@ -247,6 +263,24 @@ PROFILES: dict = {
         "general": {"name": "Soundpi Raum"},
         "multiroom": {"role": "client"},
     },
+    # Vollpaket: alles installiert (sudo ./install.sh --profile full), die Betriebsart wird am
+    # Display gewählt (System → Betriebsart). Verhält sich wie der Koffer: Klangprozessor an,
+    # Fahr-Ansicht per Schalter, Multiroom-Zentrale nur, wenn am Display eingeschaltet.
+    "full": {
+        "audio": {"music_control_card": "Loopback", "start_volume": 35},
+        "dsp": {"enabled": True},
+        "car": {"enabled": True, "manual": True, "ignition_pin": -1, "hold_pin": -1, "amp_pin": -1,
+                "resume": False},
+    },
+}
+
+# Betriebsarten, die sich am Display umschalten lassen (scripts/mode.sh -> install.sh --update)
+MODES: dict = {
+    "home": "Lautsprecher zuhause",
+    "car": "Autoradio (Zündung, Verstärker, Fahr-Ansicht)",
+    "case": "Sound-Koffer (Soundkarte wählbar, Live-Eingang)",
+    "satellite": "Empfänger in einem weiteren Raum",
+    "full": "Vollpaket (alles an, Auswahl am Display)",
 }
 
 

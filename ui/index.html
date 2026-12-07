@@ -26,6 +26,8 @@
       <div class="top-right">
         <span id="timer-chip" class="chip hidden"><i data-icon="timer"></i><b></b></span>
         <span id="mic-off-chip" class="chip warn hidden"><i data-icon="micoff"></i>Mikro aus</span>
+        <button id="call-chip" class="chip hidden" aria-label="Telefonat anzeigen"><i data-icon="phone"></i><span>Telefonat</span></button>
+        <span id="btout-chip" class="chip hidden"><i data-icon="bluetooth"></i><span>Bluetooth-Ausgang</span></span>
         <span id="offline-chip" class="chip warn hidden">Verbindung …</span>
         <button id="car-on" class="chip hidden" aria-label="Fahr-Ansicht einschalten">🚗 Fahr-Ansicht</button>
         <a id="sound-chip" class="chip hidden" href="/sound" aria-label="Klang einstellen">🎚 Klang</a>
@@ -178,6 +180,14 @@
             <button class="btn accent" id="car-start">🚗 Einschalten</button>
           </div>
         </div>
+        <div class="card" id="mode-card">
+          <h3>Betriebsart</h3>
+          <p class="muted small" id="mode-info">–</p>
+          <div class="chips" id="mode-chips"></div>
+          <div class="krow"><span>Klangprozessor (CamillaDSP)</span><button class="toggle" id="mode-dsp" role="switch"><span></span></button></div>
+          <div class="krow"><span>Multiroom</span><div class="chips" id="mode-mr"></div></div>
+          <p class="muted small" id="mode-note"></p>
+        </div>
         <div class="card" id="net-card">
           <h3>Netz / WLAN</h3>
           <p class="small" id="net-status">–</p>
@@ -188,13 +198,18 @@
             <button class="btn" id="net-info"><i data-icon="cloud"></i>Feste Adresse …</button>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="bt-card">
           <h3>Bluetooth</h3>
           <p class="muted small" id="bt-status">–</p>
-          <ul id="bt-devices" class="services"></ul>
-          <div class="actions one">
+          <ul id="bt-devices" class="services btlist"></ul>
+          <p class="muted small" id="bt-out"></p>
+          <p class="small hidden" id="bt-found-title">Gefunden – zum Koppeln antippen:</p>
+          <ul id="bt-found" class="services btlist"></ul>
+          <div class="actions">
             <button class="btn accent" id="bt-pair"><i data-icon="bluetooth"></i><span>Handy koppeln</span></button>
+            <button class="btn" id="bt-scan"><i data-icon="search"></i><span>Lautsprecher suchen</span></button>
           </div>
+          <p class="muted small" id="bt-call"></p>
         </div>
         <div class="card">
           <h3>Streaming-Konten</h3>
@@ -246,6 +261,18 @@
   </div>
 
   <!-- Timer-Alarm -->
+  <!-- Telefonat (Freisprechen über das gekoppelte Handy) -->
+  <div id="call" class="overlay call hidden">
+    <i data-icon="phone" class="call-icon"></i>
+    <h2 id="call-title">Anruf</h2>
+    <p id="call-sub"></p>
+    <div class="call-btns">
+      <button class="btn accent huge" id="call-answer">Annehmen</button>
+      <button class="btn danger huge" id="call-hangup">Auflegen</button>
+      <button class="btn ghost" id="call-hide">Ausblenden</button>
+    </div>
+  </div>
+
   <div id="alarm" class="overlay alarm hidden">
     <i data-icon="timer" class="alarm-icon"></i>
     <h2>Timer abgelaufen</h2>

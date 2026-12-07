@@ -27,6 +27,7 @@ def env(tmp_path):
     (pics / "a.png").write_bytes(b"\x89PNG")
     (pics / ".versteckt.png").write_bytes(b"")
     (pics / "notiz.txt").write_text("x")
+    (pics / "clip.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     cfg["screen"]["pictures_dir"] = str(pics)
     app = make_app(cfg, demo=True)
     loop = asyncio.new_event_loop()
@@ -50,7 +51,7 @@ def test_settings_pictures_lyrics(env):
         r = await (await c.get("/screen")).text()
         assert 'id="viz"' in r and "/ui/screen.js" in r
         s = await (await c.get("/api/screen")).json()
-        assert s["mode"] == "auto" and s["theme"] == "neon" and s["pictures"] == 2 and s["viewers"] == 0
+        assert s["mode"] == "auto" and s["theme"] == "neon" and s["pictures"] == 3 and s["viewers"] == 0
         assert set(s["modes"]) >= {"auto", "cover", "visual", "lyrics", "text", "slideshow", "clock"}
         assert s["levels_source"] == "synth"
         s = await (await c.post("/api/screen", json={"mode": "visual", "theme": "warm", "visual": "rings",
@@ -69,7 +70,9 @@ def test_settings_pictures_lyrics(env):
         assert sp.state()["screen"]["text"] == ""
         # Bilder: sortiert, keine versteckten/anderen Dateien, kein Pfad-Ausbruch
         p = await (await c.get("/api/screen/pictures")).json()
-        assert p["pictures"] == ["/pictures/a.png", "/pictures/b.jpg"]
+        assert p["pictures"] == ["/pictures/a.png", "/pictures/b.jpg", "/pictures/clip.mp4"]
+        assert p["videos"] == ["/pictures/clip.mp4"]
+        assert (await c.get("/pictures/clip.mp4")).content_type == "video/mp4"
         assert (await c.get("/pictures/a.png")).status == 200
         assert (await c.get("/pictures/notiz.txt")).status == 404
         assert (await c.get("/pictures/..%2Fscreen.json")).status == 404
@@ -183,3 +186,21 @@ def test_kiosk_sh_waits_on_base_url(tmp_path):
     text = calls.read_text()
     assert "http://zentrale.local:8080/api/state" in text
     assert "--kiosk http://zentrale.local:8080/screen" in text and "soundpi-screen" in text and "--window-position=1024,0" in text
+
+
+def test_levels_in_dj_mode(env):
+    """Mixxx legt auf (Soundpi gestoppt): Pegel laufen im festen Takt weiter, damit der Beamer nicht einschläft."""
+    c, loop, sp, tmp = env
+
+    async def go():
+        await c.post("/api/player/stop", json={})
+        lv = await sp.screen.levels()
+        assert lv["playing"] is False and lv["dj"] is False and lv["rms"] == [0.0, 0.0]
+        await c.post("/api/dj", json={"action": "start"})
+        lv = await sp.screen.levels()
+        assert lv["playing"] is True and lv["dj"] is True and lv["bpm"] == 124.0 and max(lv["rms"]) > 0
+        assert "energy" not in lv
+        await c.post("/api/dj", json={"action": "stop"})
+        assert (await sp.screen.levels())["dj"] is False
+
+    loop.run_until_complete(go())

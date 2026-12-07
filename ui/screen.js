@@ -42,11 +42,13 @@ function fmt(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:
 const VISUALS = ["bars", "rings", "particles", "wave", "tunnel"];
 let partyPhase = 0;                      // Party: Cover und Visualisierung im Wechsel, Visualisierungen rotieren
 function kidsCalm() { return !FIXED_MODE && !!(S && S.kids && S.kids.enabled && SC && SC.kids_calm !== false); }
+function djRunning() { return !!(S && S.dj && S.dj.running); }
 function effectiveMode() {
   const m = FIXED_MODE || (SC && SC.mode) || "auto";
   if (SC && SC.text) return "text";
   if (kidsCalm()) return "clock";          // Kindermodus: ruhiges Bild, keine Visualisierung, keine Wunschbox
   if (m !== "auto") return m;
+  if (djRunning() && !playing()) return "visual";   // Mixxx legt auf: Visualisierung im festen Takt
   if (playing() || now().status === "pause") return SC && SC.party && playing() && partyPhase % 2 ? "visual" : "cover";
   return slides.length ? "slideshow" : "clock";
 }
@@ -69,7 +71,8 @@ function applyState() {
   $("#title").textContent = n.title || (n.source ? (n.label || n.source) : "Soundpi");
   $("#artist").textContent = n.artist || "";
   $("#album").textContent = n.album || "";
-  $("#corner-src").textContent = n.label || "";
+  $("#corner-src").textContent = n.label || (djRunning() ? "DJ" : "");
+  $("#djstrip").classList.toggle("hidden", !(djRunning() && !playing()));
   renderWishbox();
   $("#corner-dj").textContent = n.analysed && n.bpm ? `${Math.round(n.bpm)} BPM${n.camelot ? ` · ${n.camelot}` : ""}` : "";
   const img = $("#cover"), fb = $("#cover-fallback");
@@ -152,11 +155,23 @@ function startSlides() {
   showSlide();
   slideTimer = setInterval(showSlide, ((SC && SC.slideshow_seconds) || 12) * 1000);
 }
-function stopSlides() { clearInterval(slideTimer); slideTimer = null; }
+function stopSlides() { clearInterval(slideTimer); slideTimer = null; const v = $("#slide-video"); if (v) { v.pause(); v.classList.remove("on"); } }
+const VIDEO_RE = /\.(mp4|webm|mov|m4v)$/i;
 function showSlide() {
   if (!slides.length) return;
   const url = slides[slideIdx % slides.length]; slideIdx++;
+  const vid = $("#slide-video");
   const front = slideFront === "a" ? $("#slide-b") : $("#slide-a"), back = slideFront === "a" ? $("#slide-a") : $("#slide-b");
+  if (VIDEO_RE.test(url)) {
+    // Videoclip: stumm, läuft bis zum Ende (mindestens die Diaschau-Dauer), dann weiter
+    vid.src = url; vid.muted = true; vid.loop = false;
+    vid.onloadeddata = () => { vid.classList.add("on"); front.classList.remove("on"); back.classList.remove("on"); };
+    vid.onended = () => { vid.classList.remove("on"); if (slideTimer) { clearInterval(slideTimer); slideTimer = null; startSlides(); } };
+    vid.play().catch(() => { vid.classList.remove("on"); });
+    if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }   // Timer pausiert, bis der Clip zu Ende ist
+    return;
+  }
+  vid.classList.remove("on"); vid.pause();
   front.src = url; front.onload = () => { front.classList.add("on"); back.classList.remove("on"); };
   slideFront = slideFront === "a" ? "b" : "a";
 }

@@ -114,7 +114,8 @@ Seite `/screen` (jeder Soundpi liefert sie), Steuerung über **System → Beamer
   (BPM aus dem Sidecar, sonst 120) nachgebildet. Das Cover „atmet“ im Takt.
 - **Liedtext:** LRCLIB (frei, zeitsynchron), Treffer in `/var/lib/soundpi/lyrics`; Vorgänger-/Nachfolger-Zeile
   gedimmt. Fehlt ein Text, bleibt der Cover-Modus.
-- **Diaschau:** `/srv/soundpi/pictures` (JPG/PNG/WebP), Überblendung, Dauer einstellbar.
+- **Diaschau:** `/srv/soundpi/pictures` (JPG/PNG/WebP + stumme Clips MP4/WebM, laufen bis zum Ende), Überblendung, Dauer einstellbar.
+- **DJ-Modus:** läuft Mixxx, zeigt der Beamer „DJ legt auf“ und Visualisierung im festen Takt (124 BPM), Wunschbox bleibt.
 
 Drei Wege (alle dieselbe Seite):
 
@@ -137,7 +138,7 @@ Drei Wege (alle dieselbe Seite):
   und Drop (Blitz).
 - **Kinder-Ruhebild:** Kindermodus an → Beamer zeigt nur Uhr, gedimmt.
 
-Noch nicht gebaut: Videos, WebGL-Shader, Stems-Anzeige.
+Noch nicht gebaut: WebGL-Shader, Stems-Anzeige, Mixxx-Titel auf dem Beamer (Mixxx meldet nichts nach außen).
 
 ## 5. Reihenfolge (Vorschlag)
 

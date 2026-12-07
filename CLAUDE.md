@@ -290,7 +290,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `contrast`. Energie: `Sidecar.energy_at(file, t)` (Kurve `energy[]` je ENERGY_STEP = 2 s, Karaoke → Original)
   → `Screen.levels()` skaliert synthetische Pegel und sendet `energy/ahead/build/drop` (drop = Sprung ≥ 0,25 in den
   ersten 0,4 s eines Abschnitts); screen.js: Intensität ×(0,55 + 0,75·energy), `build` → Ringe zittern/Tunnel
-  schneller, `drop` → Blitz (`drawFlash`). Demo-Sidecars haben `_demo_energy` (Aufbau, Drop bei ~1/3).
+  schneller, `drop` → Blitz (`drawFlash`). Demo-Sidecars haben `_demo_energy` (Aufbau, Drop bei ~1/3). Diaschau nimmt
+  auch `VIDEO_SUFFIXES` (`<video muted>` `#slide-video`, Timer pausiert bis `ended`); `GET /api/screen/pictures` liefert
+  zusätzlich `videos`. DJ-Modus: `Screen._dj_running()` → `levels()` tut so, als liefe Musik mit `DJ_BPM` (124), Feld
+  `dj`; screen.js `djRunning()` → Betriebsart visual + Streifen `#djstrip`. Checkliste `docs/party.md`.
 - **Abgleich / Einkaufsliste** (`soundpi/compare.py`): `Compare.tracks(uri)` holt Titel einer Streaming-Liste über den
   MA-Client (`music/playlists/playlist_tracks` | `music/albums/album_tracks` | `music/artists/artist_tracks` mit
   `item_id`, `provider_instance_id_or_domain` aus `tidal://playlist/<id>`; Demo: `DEMO_LISTS`), `compare(uri, name)`
@@ -443,6 +446,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Abgleich Tidal-/Spotify-Liste ↔ Bibliothek (≡ auf der Kachel, ✓/– je Titel) + Einkaufsliste als Textdatei im
       Musikordner (2026-12-07; pytest mit Demo und nachgebautem MA-Server, Dialog in Chromium). Offen: MA-Befehlsnamen
       `*_tracks` gegen echtes MA 2.10 prüfen
+- [x] Beamer: Videoclips in der Diaschau, DJ-Modus (Visualisierung im festen Takt + „DJ legt auf“, während Mixxx läuft),
+      Party-Checkliste `docs/party.md` (2026-12-07; pytest, Chromium mit WebM-Clip). Offen: H.264-Wiedergabe im Pi-Chromium
+      (WebM/VP9 sicher), Last Beamer + Mixxx auf dem Pi 4
 - [x] Party-Modus (ein Schalter für Beamer, Auto-DJ, Wunschbox; Rückstellung), Beamer-Boost „Kleiner Beamer“ +
       Farbschema Kontrast, Energie-Kurve aus Sidecars (Aufbau/Drop), Kinder-Ruhebild auf dem Beamer (2026-12-07;
       pytest, Beamer-Ansichten 1920×1080 und Touch 1024×600 in Chromium)

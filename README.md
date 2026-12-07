@@ -212,7 +212,8 @@ oder Uhr; Cover; Visualisierung; Liedtext; Diaschau; Uhr), **Farben** (Neon, War
 Regenbogen), **Visualisierung** (Balken, Ringe, Funken, Welle, Tunnel) und **Ankündigung** (Text per
 Bildschirmtastatur, erscheint 60 s groß auf dem Beamer, z. B. „Buffet ist eröffnet!“). Liedtexte kommen
 zeitsynchron von [LRCLIB](https://lrclib.net) (frei, ohne Konto; braucht Internet, Treffer werden
-gespeichert). Diaschau: Bilder (JPG/PNG/WebP) nach `/srv/soundpi/pictures` kopieren (Netzlaufwerk
+gespeichert). Diaschau: Bilder (JPG/PNG/WebP) und stumme Videoclips (MP4/WebM, laufen bis zum Ende) nach
+`/srv/soundpi/pictures` kopieren (Netzlaufwerk
 `\\soundpi\musik` liegt daneben – oder per USB-Stick/`scp`). Mit Klangprozessor kommen die Pegel aus
 CamillaDSP, sonst werden sie zum Takt nachgebildet. Tasten am Beamer-Browser: `1`–`5` Visualisierung,
 `t` Farben, `f` Vollbild.
@@ -262,6 +263,12 @@ beschleunigt, beim Drop blitzt das Bild kurz auf. Abschaltbar über `POST /api/s
 
 **Kindermodus auf dem Beamer:** Ist der Kindermodus an, zeigt der Beamer ein ruhiges, dunkles Bild mit Uhr –
 keine Visualisierung, keine Wunschbox (`{"kids_calm": false}` schaltet das ab).
+
+**DJ-Modus auf dem Beamer:** Läuft Mixxx (System → DJ-Modus), pausiert Soundpi – der Beamer läuft trotzdem
+weiter: Visualisierung im festen Takt, oben „DJ legt auf“, Wunschbox-Ecke bleibt. Echte Pegel gibt es nur,
+wenn der Controller-Master über den Live-Eingang des Klangprozessors läuft.
+
+Für den ganzen Abend gibt es eine Checkliste: [docs/party.md](docs/party.md).
 
 ### Tidal-Playlist mit der Bibliothek abgleichen, Einkaufsliste
 

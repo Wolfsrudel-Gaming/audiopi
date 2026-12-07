@@ -33,6 +33,8 @@ THEMES = {"neon": "Neon (türkis/magenta)", "warm": "Warm (orange/rot)", "ice": 
           "contrast": "Kontrast (weiß/gelb, für schwache Beamer)"}
 VISUALS = {"bars": "Balken", "rings": "Ringe", "particles": "Funken", "wave": "Welle", "tunnel": "Tunnel"}
 PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+VIDEO_SUFFIXES = (".mp4", ".webm", ".mov", ".m4v")     # stumme Clips in der Diaschau (Chromium: H.264/VP9)
+DJ_BPM = 124.0                                          # Takt für die Visualisierung, wenn Mixxx auflegt
 DEFAULTS = {"mode": "auto", "theme": "neon", "visual": "bars", "text": "", "text_until": 0.0, "clock": True,
             "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True,
             "boost": False, "kids_calm": True, "energy": True, "party": False}
@@ -120,11 +122,17 @@ class Screen:
         return self.snapshot()
 
     def pictures(self) -> list[str]:
+        """Bilder und Videoclips der Diaschau (Dateinamen, sortiert)."""
         try:
             return sorted(p.name for p in self.pictures_dir.iterdir()
-                          if p.is_file() and p.suffix.lower() in PICTURE_SUFFIXES and not p.name.startswith("."))
+                          if p.is_file() and p.suffix.lower() in PICTURE_SUFFIXES + VIDEO_SUFFIXES
+                          and not p.name.startswith("."))
         except OSError:
             return []
+
+    def _dj_running(self) -> bool:
+        dj = getattr(self.app, "dj", None)
+        return bool(dj and dj.snapshot().get("running"))
 
     def brief(self) -> dict:
         """Für jede Zustandsmeldung (ohne Dateizugriffe): Einstellungen + gültige Ankündigung."""
@@ -159,12 +167,16 @@ class Screen:
         elapsed = float(now.get("elapsed") or 0.0)
         if playing and now.get("elapsed_at"):
             elapsed += time.time() - float(now["elapsed_at"])
+        dj = False
+        if not playing and self._dj_running():
+            # Mixxx legt auf: Soundpi hört nichts (außer über den Klangprozessor) – Visualisierung läuft im festen Takt
+            dj, playing, bpm, elapsed = True, True, DJ_BPM, time.time() % 3600
         offset = float(now.get("beat_offset") or 0.0)   # erster Schlag aus der PC-Analyse
         phase = ((elapsed - offset) * bpm / 60.0) % 1.0
         beat = math.exp(-phase * 7.0) if playing else 0.0
-        out = {"beat": round(beat, 3), "bpm": bpm, "playing": playing, "source": "synth", "t": elapsed}
-        energy = 1.0
-        if self.settings.get("energy", True) and playing:
+        out = {"beat": round(beat, 3), "bpm": bpm, "playing": playing, "source": "synth", "t": elapsed, "dj": dj}
+        energy = 0.85 if dj else 1.0
+        if self.settings.get("energy", True) and playing and not dj:
             en = self.app.sidecar.energy_at(now.get("file") or "", elapsed) if hasattr(self.app, "sidecar") else None
             if en:
                 energy = en["energy"]
@@ -315,7 +327,9 @@ async def screen_levels(request):
 @routes.get("/api/screen/pictures")
 async def screen_pictures(request):
     s = _screen(request)
-    return web.json_response({"dir": str(s.pictures_dir), "pictures": [f"/pictures/{n}" for n in s.pictures()]})
+    names = s.pictures()
+    return web.json_response({"dir": str(s.pictures_dir), "pictures": [f"/pictures/{n}" for n in names],
+                              "videos": [f"/pictures/{n}" for n in names if n.lower().endswith(VIDEO_SUFFIXES)]})
 
 
 @routes.get("/pictures/{name}")

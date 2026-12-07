@@ -12,7 +12,8 @@ stehen in der [README](../README.md) im Hauptordner.
 | [einmessen/](einmessen/README.md) | Lautsprecher mit (altem) Mikrofon einmessen: Pegel, Laufzeit, Polung, Auto-EQ, Kalibrierkurven ableiten | wer Klang optimieren will |
 | [multiroom/](multiroom/README.md) + [satellite/esp32/](../satellite/esp32/README.md) | Snapcast-Multiroom: Zentrale, Pi-Satelliten, ESP32 an Aktiv-/Passivboxen (Verdrahtung, Firmware) | weitere Räume |
 | [auto/](auto/README.md) | Autoradio-Umbau Renault Kangoo (2005): Weg A (am AUX des RF-ARA-300) und Weg B (eigener Verstärker, Zündung, Selbsthaltung, Lenkradtasten, actel SAT 1 hinten), 13 Kapitel | Auto |
-| [dj/](dj/README.md) | Fahrplan (nicht umgesetzt): mobiles DJ-Setup auf dem Koffer, Stems und Songanalyse zuhause am PC vorbereiten (Sidecar-Dateien), was mit Tidal geht und was nicht, zweites Modul für den Beamer (`/screen`) | wer weiter plant |
+| [dj/](dj/README.md) | DJ und Party: mobiles DJ-Setup auf dem Koffer (Mixxx, umgesetzt), Songanalyse/Stems/Karaoke am PC (Sidecar-Dateien, umgesetzt), was mit Tidal geht und was nicht (Abgleich + Einkaufsliste, umgesetzt), Beamer-Modul `/screen` (umgesetzt) | wer auflegt |
+| [party.md](party.md) | Checkliste für einen Abend mit Gästen: Vorbereitung am PC, Aufbau, Party-Modus, Wunschbox, Karaoke, DJ, Fehlergriffe | vor der Party |
 
 ## Welche Oberfläche wofür
 
@@ -22,6 +23,8 @@ stehen in der [README](../README.md) im Hauptordner.
 | `/car` | Fahr-Ansicht: große Tasten, Favoriten, Tag/Nacht; im Profil `car` Startseite, im Koffer per Schalter |
 | `/sound` | Klang: Equalizer/Presets, Lautsprecher-System (Layout, Weichen, Soundkarte), Einmessen, Live-Eingang, Räume |
 | `/kids` | Kindermodus |
+| `/screen` | Beamer-/Party-Bild (Cover, Visualisierungen, Liedtext, Diaschau, Wunschbox-QR) |
+| `/wish` | Wunschbox für Gäste (Handy, per QR-Code) |
 
 ## Was wo konfiguriert wird
 

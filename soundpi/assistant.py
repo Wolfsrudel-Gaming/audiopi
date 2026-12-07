@@ -233,6 +233,15 @@ class Assistant:
 
     # -- Bluetooth ------------------------------------------------------------------
 
+    async def _i_karaoke(self, on: bool = True) -> str:
+        try:
+            await self.app.sidecar.set_karaoke(on)
+        except ValueError:
+            return "Für diesen Titel habe ich keine Karaoke-Fassung." if on else "Es läuft gerade kein Karaoke."
+        except (ConnectionError, OSError):
+            return "Die Musik ist gerade nicht erreichbar."
+        return "Gesang ist raus, der Text läuft auf dem Beamer." if on else "Gesang ist wieder drin."
+
     async def _i_bt_pair(self) -> str:
         bt = self.app.bluetooth
         if not bt or not bt.connected:

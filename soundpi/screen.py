@@ -214,7 +214,10 @@ class Screen:
         Eine `.lrc`-Datei neben dem Titel (gleicher Name) hat Vorrang vor LRCLIB.
         """
         artist, title = artist.strip(), title.strip()
+        if title.endswith(" (Karaoke)"):
+            title = title[: -len(" (Karaoke)")]
         if file:
+            file = self.app.sidecar.original_for(file)
             text = self.app.sidecar.lrc_text(file)
             if text:
                 synced = parse_lrc(text)

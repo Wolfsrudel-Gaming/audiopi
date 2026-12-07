@@ -155,3 +155,69 @@ def test_mpd_source_play_file_next_crossfade(mpd):
         src.client.disconnect()
 
     asyncio.run(go())
+
+
+def test_karaoke_demo_toggle(env):
+    c, loop, sp, tmp = env
+    demo = sp.player.library
+
+    async def go():
+        n = sp.now()
+        assert n["karaoke"] == "Die Wellenreiter/Küstenstraße/Morgenlicht.karaoke.mp3" and n["karaoke_on"] is False
+        demo.update(elapsed=30.0)
+        sp.screen.update({"mode": "visual"})
+        r = await (await c.post("/api/sidecar/karaoke", json={"on": True})).json()
+        assert r["on"] is True and r["file"].endswith("Morgenlicht.karaoke.mp3")
+        n = sp.now()
+        assert n["title"] == "Morgenlicht (Karaoke)" and n["karaoke_on"] is True and n["bpm"] == 124.0
+        assert n["original"] == "Die Wellenreiter/Küstenstraße/Morgenlicht.flac" and abs(n["elapsed"] - 30.0) < 1.5
+        assert sp.screen.settings["mode"] == "lyrics"
+        # Liedtext bezieht sich auf das Original
+        ly = await (await c.get("/api/screen/lyrics?artist=Die%20Wellenreiter&title=Morgenlicht%20(Karaoke)"
+                                "&file=Die%20Wellenreiter/K%C3%BCstenstra%C3%9Fe/Morgenlicht.karaoke.mp3")).json()
+        assert ly["source"] == "demo"
+        # Vorschläge gelten weiter für das Original
+        m = await (await c.get("/api/sidecar/matching")).json()
+        assert m and all(not x["file"].endswith(".karaoke.mp3") for x in m)
+        r = await (await c.post("/api/sidecar/karaoke", json={"on": False})).json()
+        assert r["on"] is False and sp.now()["title"] == "Morgenlicht" and sp.screen.settings["mode"] == "visual"
+        # Titel ohne Karaoke-Datei
+        await demo.next()
+        assert (await c.post("/api/sidecar/karaoke", json={"on": True})).status == 400
+        # Sprachbefehl
+        _, reply = await sp.assistant.handle("gesang raus")
+        assert "Karaoke" in reply
+
+    loop.run_until_complete(go())
+
+
+def test_mpd_swap_file_keeps_position(mpd):
+    port, tmp = mpd
+    from soundpi.sources.mpd_source import MpdSource
+
+    src = MpdSource({"mpd": {"host": "127.0.0.1", "port": port}})
+
+    async def go():
+        await src.client.connect("127.0.0.1", port)
+        await src.client.update()
+        for _ in range(50):
+            if await src.client.listall():
+                break
+            await asyncio.sleep(0.1)
+        src.connected = True
+        await src.play_file("Band/Album/eins.wav")
+        await src.client.seekcur(1.5)
+        await asyncio.sleep(0.2)
+        assert await src.swap_file("Band/Album/zwei.wav")
+        await src._refresh()
+        assert src.extra["file"] == "Band/Album/zwei.wav" and src.status == "play" and 1.4 <= src.elapsed <= 2.5
+        assert int((await src.client.status())["playlistlength"]) == 2
+        # pausiert bleibt pausiert
+        await src.pause()
+        assert await src.swap_file("Band/Album/eins.wav")
+        await src._refresh()
+        assert src.status == "pause" and src.extra["file"] == "Band/Album/eins.wav"
+        await src.stop()
+        src.client.disconnect()
+
+    asyncio.run(go())

@@ -201,9 +201,13 @@ function renderDjInfo(n) {
     if (n.stems) chips.push(`<span class="soft">Stems</span>`);
     box.innerHTML = chips.join(""); box.classList.remove("hidden");
   }
-  const file = n.analysed && n.file ? n.file : null;
+  const kb = $("#np-karaoke");
+  kb.classList.toggle("hidden", !n.karaoke);
+  kb.classList.toggle("active", !!n.karaoke_on);
+  kb.textContent = n.karaoke_on ? "Karaoke läuft" : "Karaoke";
+  const file = n.analysed && n.file ? (n.original || n.file) : null;
   if (file !== matchFile) { matchFile = file; loadMatching(file); }
-  loadWave(n);
+  loadWave({ ...n, file });
   renderNext(n);
 }
 function renderNext(n) {
@@ -222,6 +226,11 @@ function renderNext(n) {
   else t.textContent = a.on ? "Auto-DJ reiht kurz vor dem Ende einen passenden Titel ein." : "";
 }
 function initAutoDj() {
+  $("#np-karaoke").onclick = safe(async () => {
+    const on = !(S.now && S.now.karaoke_on);
+    await api("/api/sidecar/karaoke", { on });
+    toast(on ? "Gesang raus – Text auf dem Beamer" : "Gesang wieder drin");
+  });
   $("#np-autodj").onclick = safe(async () => {
     const on = !(S.autodj && S.autodj.on);
     const r = await api("/api/sidecar/autodj", { on });

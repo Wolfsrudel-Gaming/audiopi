@@ -72,7 +72,12 @@ Core den laufenden Titel; ist er analysiert, hat keinen Nachfolger in der Wartes
 `lead` s (bzw. ab `outro_start`), wird der beste Kandidat außerhalb der letzten 25 eingereiht; MPD-`crossfade`
 übernimmt die Überblendung (kein eigener Mixer nötig). Wellenform aus dem Sidecar im Fortschrittsbalken.
 
-Noch nicht gebaut: Stems abspielen (vier Spuren über CamillaDSP mischen, „Gesang raus“), Beatgrid-Übergänge
+**Karaoke** statt Stems-Mischer: `--karaoke` (Demucs `--two-stems vocals`) bzw. `--stems` rendern per ffmpeg
+`Titel.karaoke.mp3` (Genre Karaoke); der Pi tauscht die Datei an gleicher Stelle (MPD `addid +0`, `next`, `seekcur`)
+und schaltet den Beamer auf Liedtext. Vier Stems live über CamillaDSP zu mischen bleibt offen (braucht die
+ungetestete DSP-Kette); das Ergebnis am PC vorzurendern ist robuster und läuft auf jedem Pi.
+
+Noch nicht gebaut: Stems live mischen (Fader je Spur), Beatgrid-Übergänge
 in der Warteschlange, Wellenform am Touch.
 
 ## 3. DJ-Material über Tidal
@@ -125,7 +130,7 @@ Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-A
 1. ~~`/screen` als Seite + Profil `screen` (Beamer-Pi)~~ – umgesetzt (Abschnitt 4).
 2. ~~Sidecar-Format + PC-Skript `scripts/pc/analyse.py`~~ – umgesetzt (Abschnitt 2).
 3. ~~Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Übergang~~ – umgesetzt (Auto-DJ + MPD-Crossfade; echtes Beatmatching bleibt Mixxx).
-4. Stems abspielen (vier Spuren über CamillaDSP-Mixer, Fader am Touch).
+4. ~~Stems abspielen~~ – als Karaoke-Datei umgesetzt (`--karaoke`/`--stems`); Live-Mischer offen.
 5. ~~Betriebsart `dj`: Mixxx auf dem Pi 5 starten~~ – umgesetzt als Baustein `--dj` (System → DJ-Modus).
 6. Tidal-Abgleich und Einkaufsliste.
 

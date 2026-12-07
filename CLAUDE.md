@@ -243,6 +243,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   nutzen `bpm`/`beat_offset`. **Auto-DJ** (`Sidecar.autodj`, `data_dir/autodj.json`: on/crossfade/lead): Task alle 2 s →
   `autodj_step()` reiht `matching()[0]` (ohne die letzten 25) per `play_file(enqueue=True)` ein, sobald `duration-pos <
   lead` (oder ab `outro_start`) und `now.next_file` leer; Ein/Aus setzt `Source.set_crossfade()` (MPD `crossfade`).
+  **Karaoke:** `analyse.py --karaoke|--stems` → `render_karaoke()` (ffmpeg amix bzw. Demucs `no_vocals`) schreibt
+  `<Titel>.karaoke.mp3` (Tags „(Karaoke)“, Genre Karaoke) + Sidecar `karaoke`; Pi: `Sidecar.is_karaoke/original_for/
+  karaoke_for`, `for_now` liefert `karaoke`, `karaoke_on`, `original`; `set_karaoke(on)` → `Source.swap_file(uri)`
+  (MPD: `addid +0`, `next`, `seekcur`, Pause bleibt) + Beamer-Modus `lyrics` (vorheriger Modus wird zurückgesetzt);
+  `POST /api/sidecar/karaoke`, Intent `karaoke(on)`, Knopf `#np-karaoke`. `play_library()` ohne Filter nutzt
+  `findadd '(genre != "Karaoke")'` (Rückfall `add /`). Liedtext für Karaoke-Fassung über das Original.
   MPD-Snapshot trägt `next_file/next_title/next_artist/crossfade` (`status.nextsong` + `playlistinfo`), Demo-Quelle
   hat `queued`. `state.autodj` = Snapshot (+`available`). Jetzt-Ansicht: Wellenform-Canvas (`#np-wave`) statt Balken.
 - **Beamer-/Party-Bild** (`soundpi/screen.py`, `ui/screen.*`, Route `/screen`): Einstellungen in
@@ -386,6 +392,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (`service.sh screen`), Profil `screen` für einen Beamer-Pi (2026-12-07; pytest, alle Modi in Chromium
       1920×1080 geprüft, ~47 fps). Offen auf echter Hardware: Fensterplatz unter labwc, LRCLIB-Erreichbarkeit,
       Pegel aus echtem CamillaDSP, Last auf dem Pi 4 mit Display + Beamer
+- [x] Karaoke: Karaoke-Datei am PC (Demucs zwei Stems + ffmpeg), Tausch an gleicher Stelle am Pi, Beamer auf Liedtext,
+      Sprachbefehl „Gesang raus“ (2026-12-07; pytest mit Demucs-Attrappe, echtem mpd-Tausch, Demo im Browser). Offen:
+      Demucs-Qualität/-Laufzeit mit echter Musik, MPD `findadd`-Filter auf Bookworm
 - [x] Auto-DJ (passenden Titel vor dem Ende einreihen, MPD-Crossfade, Verlauf), „Danach: …“ am Display und Beamer,
       Wellenform im Fortschrittsbalken (2026-12-07; pytest gegen echten mpd 0.23 mit null-Ausgabe: addid +0,
       nextsong, crossfade; Demo im Browser 1024×600)

@@ -85,3 +85,16 @@ def test_play_with_service(text, query, service):
 ])
 def test_bluetooth_intents(text, name):
     assert parse(text).name == name
+
+
+@pytest.mark.parametrize("text,on", [
+    ("karaoke", True),
+    ("gesang raus", True),
+    ("mach den gesang weg", True),
+    ("karaoke aus", False),
+    ("gesang wieder rein", False),
+    ("mit gesang bitte", False),
+])
+def test_karaoke_intents(text, on):
+    i = parse(text)
+    assert i.name == "karaoke" and i.slots == {"on": on}

@@ -193,7 +193,14 @@ die Pegel zum echten Takt nach (BPM + erster Schlag), **Musik** zeigt, wie viele
 ein, meidet die letzten 25 gespielten und schaltet die MPD-Überblendung ein (4 s, `POST /api/sidecar/autodj
 {"on": true, "crossfade": 4, "lead": 25}`; `lead` = Sekunden vor dem Ende, bei bekanntem Outro-Beginn entsprechend
 früher). Der Beamer und die Jetzt-Ansicht zeigen „Danach: …“. Eine `Titel.lrc` neben der Datei hat beim Liedtext
-Vorrang vor LRCLIB. Schnittstelle: `GET /api/sidecar`,
+Vorrang vor LRCLIB.
+
+**Karaoke:** `python3 scripts/pc/analyse.py --karaoke Party/` trennt mit Demucs nur Gesang/Rest (schneller als
+`--stems`) und legt `Titel.karaoke.mp3` daneben (Tags „Titel (Karaoke)“, Album „… (Karaoke)“, Genre Karaoke – MPD
+zeigt sie als eigenes Karaoke-Album, „Alles zufällig“ lässt sie weg). Am Display erscheint dann oben der Knopf
+**Karaoke**: Gesang raus an genau derselben Stelle, der Beamer springt auf den Liedtext; nochmal antippen holt
+den Gesang zurück. Per Sprache: „Gesang raus“, „Karaoke aus“. Schnittstelle: `POST /api/sidecar/karaoke
+{"on": true}`, `GET /api/sidecar`,
 `GET /api/sidecar/matching?file=…`, `POST /api/sidecar/play {"file": …, "enqueue": true}`, `GET /api/sidecar/stats`.
 
 ### Beamer / Party-Bild (`/screen`)
@@ -313,6 +320,7 @@ Mikrofon-Symbol tippen.
 | Streaming | „Spiel Queen auf Spotify“, „Spiel Adele auf Tidal“, „Spiel die Playlist Chill bei YouTube Music“ |
 | Bluetooth | „Bluetooth koppeln“, „Bluetooth trennen“ |
 | Telefon | „Anruf annehmen“, „Rangehen“, „Auflegen“, „Anruf ablehnen“, „Wahlwiederholung“ |
+| Karaoke | „Gesang raus“, „Karaoke“, „Karaoke aus“, „Gesang wieder rein“ (nur bei Titeln mit Karaoke-Datei) |
 | Steuerung | „Stopp“, „Pause“, „Weiter“, „Nächstes Lied“, „Vorheriges Lied“ |
 | Lautstärke | „Lauter“, „Viel leiser“, „Lautstärke auf vierzig“, „Stumm“ |
 | Timer | „Stell einen Timer auf fünf Minuten“, „Timer eine halbe Stunde“, „Wie lange noch?“, „Timer abbrechen“ |

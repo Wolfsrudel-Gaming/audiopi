@@ -29,6 +29,7 @@ AUTODJ_HISTORY = 25
 # Demo-Bibliothek (Titel der Demo-Quelle + ein paar weitere, damit „passende Titel" etwas zeigen)
 DEMO = {
     "Die Wellenreiter/Küstenstraße/Morgenlicht.flac": {"bpm": 124.0, "camelot": "8A", "key": "A-Moll", "lufs": -9.8,
+                                                      "karaoke": "Morgenlicht.karaoke.mp3",
                                                       "tags": {"title": "Morgenlicht", "artist": "Die Wellenreiter"}},
     "Lena Sommer/Fernweh/Nachtzug.flac": {"bpm": 126.0, "camelot": "9A", "key": "E-Moll", "lufs": -8.9,
                                           "tags": {"title": "Nachtzug", "artist": "Lena Sommer"}},
@@ -64,6 +65,7 @@ for _k, _v in DEMO.items():
     _v.setdefault("outro_start", 184.0)
     _v.setdefault("beat_offset", 0.2)
 
+KARAOKE_MARK = ".karaoke"
 FIELDS = ("bpm", "bpm_confidence", "beat_offset", "key", "camelot", "key_confidence", "lufs", "peak_db",
           "gain_db", "intro_end", "outro_start", "stems")
 
@@ -122,6 +124,45 @@ class Sidecar:
         self._task: asyncio.Task | None = None
         self._last_enqueued_for = ""
 
+    # -- Karaoke-Datei ↔ Original ------------------------------------------------------------
+    @staticmethod
+    def is_karaoke(file: str) -> bool:
+        stem = file.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        return stem.endswith(KARAOKE_MARK)
+
+    def original_for(self, file: str) -> str:
+        """„Album/Titel.karaoke.mp3“ → Original „Album/Titel.<ext>“ (über die Sidecar-Nachbarn gefunden)."""
+        if not self.is_karaoke(file):
+            return file
+        folder, _, name = file.rpartition("/")
+        stem = name.rsplit(".", 1)[0][: -len(KARAOKE_MARK)]
+        if self.app.demo:
+            for k in DEMO:
+                if k.startswith(folder + "/" if folder else "") and k.rsplit("/", 1)[-1].rsplit(".", 1)[0] == stem:
+                    return k
+            return file
+        base = self.music_dir / folder if folder else self.music_dir
+        try:
+            for p in base.iterdir():
+                if p.is_file() and p.stem == stem and not p.name.endswith((".json", ".lrc", ".txt")):
+                    return f"{folder}/{p.name}" if folder else p.name
+        except OSError:
+            pass
+        return file
+
+    def karaoke_for(self, file: str) -> str | None:
+        """Relativer Pfad der Karaoke-Datei zum Original (laut Sidecar, Datei muss existieren)."""
+        orig = self.original_for(file)
+        data = self.load(orig)
+        name = (data or {}).get("karaoke")
+        if not name or "/" in name:
+            return None
+        folder = orig.rpartition("/")[0]
+        rel = f"{folder}/{name}" if folder else name
+        if self.app.demo or (self.music_dir / rel).is_file():
+            return rel
+        return None
+
     # -- Lesen -----------------------------------------------------------------------------
     def path_for(self, file: str) -> Path | None:
         if not file or "://" in file or file.startswith("/") or ".." in file.split("/"):
@@ -158,11 +199,18 @@ class Sidecar:
         file = now.get("file")
         if not file:
             return {}
-        data = self.load(file)
+        orig = self.original_for(file)
+        data = self.load(orig)
         if not data:
             return {"analysed": False}
         out = {k: data[k] for k in FIELDS if k in data}
         out["analysed"] = True
+        karaoke = self.karaoke_for(orig)
+        if karaoke:
+            out["karaoke"] = karaoke
+            out["karaoke_on"] = file != orig
+            if file != orig:
+                out["original"] = orig
         return out
 
     # -- Index / passende Titel -----------------------------------------------------------
@@ -211,6 +259,7 @@ class Sidecar:
         """Harmonisch passende Titel zum gegebenen (oder laufenden) Titel, beste zuerst."""
         if file is None:
             file = self.app.player.snapshot().get("file") or ""
+        file = self.original_for(file) if file else file
         cur = self.load(file) if file else None
         if not cur:
             return []
@@ -255,6 +304,28 @@ class Sidecar:
         except (ConnectionError, OSError) as exc:
             log.warning("Sidecar-Abspielen %s: %s", file, exc)
             return False
+
+    # -- Karaoke: Gesang raus / rein an gleicher Stelle ------------------------------------------
+    async def set_karaoke(self, on: bool) -> dict:
+        now = self.app.now()
+        file = now.get("file") or ""
+        if not file or not now.get("karaoke"):
+            raise ValueError("Für diesen Titel gibt es keine Karaoke-Datei")
+        target = now["karaoke"] if on else now.get("original") or self.original_for(file)
+        lib = self.app.player.library
+        if not lib or not hasattr(lib, "swap_file"):
+            raise ValueError("Karaoke geht nur mit der lokalen Musik")
+        if target != file:
+            await lib.swap_file(target)
+        screen = self.app.screen
+        if on and screen.settings.get("mode") != "lyrics":
+            self._screen_mode_before = screen.settings.get("mode", "auto")
+            screen.update({"mode": "lyrics"})
+        elif not on and getattr(self, "_screen_mode_before", None):
+            screen.update({"mode": self._screen_mode_before})
+            self._screen_mode_before = None
+        self.app.changed()
+        return {"on": on, "file": target}
 
     # -- Auto-DJ: passenden Titel rechtzeitig einreihen -------------------------------------
     def autodj_snapshot(self) -> dict:
@@ -406,6 +477,20 @@ async def sidecar_autodj_set(request):
     except (TypeError, ValueError):
         raise web.HTTPBadRequest(text="ungültige Werte")
     return web.json_response(snap)
+
+
+@routes.post("/api/sidecar/karaoke")
+async def sidecar_karaoke(request):
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    try:
+        return web.json_response(await _sc(request).set_karaoke(bool(data.get("on", True))))
+    except ValueError as exc:
+        raise web.HTTPBadRequest(text=str(exc))
+    except (ConnectionError, OSError) as exc:
+        raise web.HTTPServiceUnavailable(text=str(exc))
 
 
 @routes.post("/api/sidecar/play")

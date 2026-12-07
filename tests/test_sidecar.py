@@ -272,3 +272,68 @@ def test_docs_mention_sidecar():
     readme = (ROOT / "README.md").read_text()
     assert "analyse.py" in readme and "soundpi.json" in readme
     assert "sidecar" in (ROOT / "CLAUDE.md").read_text().lower()
+
+
+@needs_ffmpeg
+def test_karaoke_render_with_fake_demucs(tmp_path, monkeypatch):
+    """Zwei-Stem-Trennung (Attrappe schreibt echte WAVs) → <Titel>.karaoke.mp3 mit Tags, Sidecar-Verweis."""
+    fake = tmp_path / "demucs.py"
+    fake.write_text(
+        "import sys, pathlib, wave, numpy as np\n"
+        "args = sys.argv[1:]\n"
+        "assert '--two-stems' in args and args[args.index('--two-stems') + 1] == 'vocals', args\n"
+        "out = pathlib.Path(args[args.index('-o') + 1]) / 'htdemucs' / pathlib.Path(args[-1]).stem\n"
+        "out.mkdir(parents=True)\n"
+        "sr = 22050; t = np.arange(sr * 2) / sr\n"
+        "for name, f in (('vocals', 440.0), ('no_vocals', 110.0)):\n"
+        "    x = (0.3 * np.sin(2 * np.pi * f * t) * 32767).astype('<i2')\n"
+        "    with wave.open(str(out / f'{name}.wav'), 'wb') as w:\n"
+        "        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(x.tobytes())\n"
+    )
+    monkeypatch.setenv("SOUNDPI_DEMUCS", f"{sys.executable} {fake}")
+    album = tmp_path / "Band" / "Album"
+    album.mkdir(parents=True)
+    song = album / "Lied.wav"
+    synth(song, seconds=6.0)
+    d = analyse.analyse(song, karaoke=True)
+    assert d["stems"]["files"] == {"vocals": "vocals.wav", "no_vocals": "no_vocals.wav"}
+    assert d["karaoke"] == "Lied.karaoke.mp3" and (album / "Lied.karaoke.mp3").stat().st_size > 1000
+    if shutil.which("ffprobe"):
+        tags = analyse.tags(album / "Lied.karaoke.mp3")
+        assert tags["title"] == "Lied (Karaoke)" and tags["genre"] == "Karaoke"
+    # Karaoke-Datei zählt nicht als eigener Titel; Sidecar ohne Karaoke → nochmal nötig
+    assert analyse.find_audio([str(album)]) == [song]
+    analyse.sidecar_path(song).write_text(json.dumps({**d, "karaoke": None}))
+    assert analyse.needs_analysis(song, force=False, stems=False, karaoke=True)
+    analyse.sidecar_path(song).write_text(json.dumps(d))
+    assert not analyse.needs_analysis(song, force=False, stems=False, karaoke=True)
+    # Vier Stems → amix der drei ohne Gesang
+    sd = album / "Lied.stems"
+    for n in ("drums", "bass", "other"):
+        shutil.copy(sd / "no_vocals.wav", sd / f"{n}.wav")
+    name = analyse.render_karaoke(song, {"dir": "Lied.stems", "files": {"drums": "drums.wav", "bass": "bass.wav",
+                                                                       "other": "other.wav", "vocals": "vocals.wav"}},
+                                  {"title": "Lied", "artist": "Band", "album": "Album"})
+    assert name == "Lied.karaoke.mp3"
+    assert analyse.render_karaoke(song, {"dir": "Lied.stems", "files": {"vocals": "vocals.wav"}}, {}, log=lambda *_: None) is None
+
+
+def test_karaoke_lookup_on_pi(tmp_path):
+    music = tmp_path / "music"
+    (music / "Band" / "Album").mkdir(parents=True)
+    (music / "Band" / "Album" / "Lied.flac").write_bytes(b"x")
+    (music / "Band" / "Album" / "Lied.karaoke.mp3").write_bytes(b"x")
+    (music / "Band" / "Album" / "Lied.soundpi.json").write_text(json.dumps(
+        {"bpm": 100.0, "camelot": "1A", "karaoke": "Lied.karaoke.mp3"}))
+    sc = Sidecar(_App(music))
+    assert sc.is_karaoke("Band/Album/Lied.karaoke.mp3") and not sc.is_karaoke("Band/Album/Lied.flac")
+    assert sc.original_for("Band/Album/Lied.karaoke.mp3") == "Band/Album/Lied.flac"
+    assert sc.original_for("Band/Album/Lied.flac") == "Band/Album/Lied.flac"
+    assert sc.karaoke_for("Band/Album/Lied.flac") == "Band/Album/Lied.karaoke.mp3"
+    assert sc.karaoke_for("Band/Album/Lied.karaoke.mp3") == "Band/Album/Lied.karaoke.mp3"
+    n = sc.for_now({"file": "Band/Album/Lied.karaoke.mp3"})
+    assert n["analysed"] and n["bpm"] == 100.0 and n["karaoke_on"] and n["original"] == "Band/Album/Lied.flac"
+    n = sc.for_now({"file": "Band/Album/Lied.flac"})
+    assert n["karaoke"] == "Band/Album/Lied.karaoke.mp3" and n["karaoke_on"] is False and "original" not in n
+    (music / "Band" / "Album" / "Lied.karaoke.mp3").unlink()
+    assert sc.karaoke_for("Band/Album/Lied.flac") is None   # Datei fehlt → kein Knopf

@@ -314,11 +314,17 @@ def demucs_cmd() -> list[str]:
     return [sys.executable, "-m", "demucs"]
 
 
-def separate_stems(audio: Path, model: str = "htdemucs", mp3: bool = True, log=print) -> dict | None:
-    """Demucs aufrufen, Ergebnis nach <Titel>.stems/ legen. None, wenn Demucs fehlt oder scheitert."""
+def separate_stems(audio: Path, model: str = "htdemucs", mp3: bool = True, log=print,
+                   two_stems: bool = False) -> dict | None:
+    """Demucs aufrufen, Ergebnis nach <Titel>.stems/ legen. None, wenn Demucs fehlt oder scheitert.
+
+    two_stems: nur Gesang/Rest trennen (schneller) – reicht für Karaoke.
+    """
     out = stems_dir(audio)
     with tempfile.TemporaryDirectory(prefix="soundpi-stems-") as tmp:
         cmd = demucs_cmd() + ["-n", model, "-o", tmp]
+        if two_stems:
+            cmd += ["--two-stems", "vocals"]
         if mp3:
             cmd += ["--mp3", "--mp3-bitrate", "192"]
         cmd.append(str(audio))
@@ -343,8 +349,51 @@ def separate_stems(audio: Path, model: str = "htdemucs", mp3: bool = True, log=p
     return {"dir": out.name, "model": model, "files": files}
 
 
+def karaoke_path(audio: Path) -> Path:
+    return audio.with_name(audio.stem + ".karaoke.mp3")
+
+
+def render_karaoke(audio: Path, stems: dict, tag: dict, log=print) -> str | None:
+    """Instrumental (alles außer Gesang) als <Titel>.karaoke.mp3 mit Tags „… (Karaoke)“, Genre Karaoke.
+
+    MPD indiziert die Datei wie jeden Titel; Soundpi hält sie über das Genre aus „Alles zufällig“ heraus
+    und tauscht sie per Knopf an gleicher Stelle gegen das Original.
+    """
+    files = stems.get("files") or {}
+    sdir = audio.parent / stems["dir"]
+    if "no_vocals" in files:
+        inputs = [sdir / files["no_vocals"]]
+    else:
+        inputs = [sdir / files[k] for k in ("drums", "bass", "other") if k in files]
+    if not inputs or not all(p.is_file() for p in inputs):
+        log("  Karaoke: keine Stems ohne Gesang gefunden")
+        return None
+    out = karaoke_path(audio)
+    cmd = [ffmpeg_bin(), "-v", "error", "-y", "-nostdin"]
+    for p in inputs:
+        cmd += ["-i", str(p)]
+    if len(inputs) > 1:
+        cmd += ["-filter_complex", f"amix=inputs={len(inputs)}:normalize=0:dropout_transition=0"]
+    title = tag.get("title") or audio.stem
+    meta = {"title": f"{title} (Karaoke)", "genre": "Karaoke", "comment": "Soundpi Karaoke (Demucs)"}
+    for k in ("artist", "album_artist", "date"):
+        if tag.get(k):
+            meta[k] = tag[k]
+    if tag.get("album"):
+        meta["album"] = f"{tag['album']} (Karaoke)"
+    for k, v in meta.items():
+        cmd += ["-metadata", f"{k}={v}"]
+    cmd += ["-vn", "-codec:a", "libmp3lame", "-q:a", "3", str(out)]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        log("  Karaoke: ffmpeg fehlgeschlagen: " + proc.stderr.decode(errors="replace").strip()[-300:])
+        return None
+    return out.name
+
+
 # -- Analyse eines Titels ----------------------------------------------------------------------
-def analyse(audio: Path, *, stems: bool = False, target_lufs: float = TARGET_LUFS, log=print) -> dict:
+def analyse(audio: Path, *, stems: bool = False, karaoke: bool = False, target_lufs: float = TARGET_LUFS,
+            log=print) -> dict:
     x = decode(audio)
     duration = len(x) / SR
     mag = stft_mag(x)
@@ -376,22 +425,27 @@ def analyse(audio: Path, *, stems: bool = False, target_lufs: float = TARGET_LUF
         "energy": energy,
         "tags": tags(audio),
         "stems": None,
+        "karaoke": None,
     }
-    if stems:
-        data["stems"] = separate_stems(audio, log=log)
+    if stems or karaoke:
+        data["stems"] = separate_stems(audio, log=log, two_stems=karaoke and not stems)
+        if data["stems"]:
+            data["karaoke"] = render_karaoke(audio, data["stems"], data["tags"], log=log)
     return data
 
 
-def needs_analysis(audio: Path, force: bool, stems: bool) -> bool:
+def needs_analysis(audio: Path, force: bool, stems: bool, karaoke: bool = False) -> bool:
     sc = sidecar_path(audio)
     if force or not sc.exists():
         return True
     try:
         if sc.stat().st_mtime < audio.stat().st_mtime:
             return True
-        if stems:
+        if stems or karaoke:
             old = json.loads(sc.read_text(encoding="utf-8"))
-            if not old.get("stems"):
+            if stems and not old.get("stems"):
+                return True
+            if karaoke and not old.get("karaoke"):
                 return True
     except (OSError, ValueError):
         return True
@@ -404,7 +458,7 @@ def find_audio(paths: list[str]) -> list[Path]:
         path = Path(p).expanduser()
         if path.is_dir():
             found += sorted(q for q in path.rglob("*") if q.is_file() and q.suffix.lower() in AUDIO_EXT
-                            and ".stems" not in q.parent.name)
+                            and ".stems" not in q.parent.name and not q.stem.endswith(".karaoke"))
         elif path.is_file():
             found.append(path)
         else:
@@ -413,10 +467,11 @@ def find_audio(paths: list[str]) -> list[Path]:
 
 
 def _work(args: tuple) -> tuple[str, dict | None, str]:
-    path, stems, target, quiet = args
+    path, stems, karaoke, target, quiet = args
     audio = Path(path)
     try:
-        data = analyse(audio, stems=stems, target_lufs=target, log=(lambda *_: None) if quiet else print)
+        data = analyse(audio, stems=stems, karaoke=karaoke, target_lufs=target,
+                       log=(lambda *_: None) if quiet else print)
         sidecar_path(audio).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         return path, data, ""
     except Exception as exc:  # noqa: BLE001 – ein kaputter Titel bricht nicht den Lauf ab
@@ -427,7 +482,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Soundpi-Songanalyse am PC: BPM, Tonart, Lautheit, Wellenform, Stems.")
     ap.add_argument("paths", nargs="+", help="Musikdateien oder Ordner (werden rekursiv durchsucht)")
     ap.add_argument("--force", "-f", action="store_true", help="auch schon analysierte Titel neu rechnen")
-    ap.add_argument("--stems", action="store_true", help="Stems mit Demucs erzeugen (pip install demucs)")
+    ap.add_argument("--stems", action="store_true", help="vier Stems mit Demucs erzeugen (pip install demucs) + Karaoke-Datei")
+    ap.add_argument("--karaoke", action="store_true", help="nur Gesang/Rest trennen (schneller) und <Titel>.karaoke.mp3 erzeugen")
     ap.add_argument("--jobs", "-j", type=int, default=max(1, (os.cpu_count() or 2) // 2),
                     help="parallele Titel (Standard: halbe CPU-Zahl; mit --stems besser 1)")
     ap.add_argument("--target-lufs", type=float, default=TARGET_LUFS, help="Ziel-Lautheit für gain_db (Standard -14)")
@@ -435,13 +491,14 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     files = find_audio(a.paths)
-    todo = [f for f in files if needs_analysis(f, a.force, a.stems)]
+    todo = [f for f in files if needs_analysis(f, a.force, a.stems, a.karaoke)]
     if not a.quiet:
-        print(f"{len(files)} Titel gefunden, {len(todo)} zu analysieren" + (" (mit Stems)" if a.stems else ""))
+        print(f"{len(files)} Titel gefunden, {len(todo)} zu analysieren"
+              + (" (mit Stems)" if a.stems else " (mit Karaoke)" if a.karaoke else ""))
     if not todo:
         return 0
-    jobs = 1 if a.stems else max(1, a.jobs)
-    work = [(str(f), a.stems, a.target_lufs, a.quiet) for f in todo]
+    jobs = 1 if (a.stems or a.karaoke) else max(1, a.jobs)
+    work = [(str(f), a.stems, a.karaoke, a.target_lufs, a.quiet) for f in todo]
     t0 = time.time()
     ok = failed = 0
     if jobs > 1 and len(work) > 1:
@@ -467,7 +524,7 @@ def _report(i, n, path, data, err, ok, failed, quiet):
     else:
         ok += 1
         if not quiet:
-            stems = " +Stems" if data.get("stems") else ""
+            stems = (" +Stems" if data.get("stems") else "") + (" +Karaoke" if data.get("karaoke") else "")
             print(f"[{i}/{n}] {name}: {data['bpm']:.1f} BPM · {data['camelot']} ({data['key']}) · "
                   f"{data['lufs']:.1f} LUFS · {data['duration']:.0f} s{stems}")
     return ok, failed

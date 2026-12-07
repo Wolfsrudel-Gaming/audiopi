@@ -163,6 +163,20 @@ class MpdSource(Source):
         await self._cmd("play")
         return True
 
+    async def swap_file(self, uri: str) -> bool:
+        """Laufenden Titel an gleicher Stelle gegen eine andere Datei tauschen (Karaoke rein/raus)."""
+        status = await self._cmd("status")
+        if status.get("state") == "stop":
+            return await self.play_file(uri)
+        elapsed = float(status.get("elapsed", 0) or 0)
+        await self._cmd("addid", uri, "+0")
+        await self._cmd("next")
+        if elapsed > 0:
+            await self._cmd("seekcur", elapsed)
+        if status.get("state") == "pause":
+            await self._cmd("pause", 1)
+        return True
+
     async def play_station(self, station: dict) -> None:
         self.station = station
         await self._cmd("clear")
@@ -189,7 +203,10 @@ class MpdSource(Source):
                 if not pl:
                     await self._cmd("findadd", "artist", artist)
         else:
-            await self._cmd("add", "/")
+            try:
+                await self._cmd("findadd", '(genre != "Karaoke")')   # Karaoke-Fassungen nicht mitmischen
+            except CommandError:
+                await self._cmd("add", "/")
             shuffle = True
         await self._cmd("random", 1 if shuffle else 0)
         if not await self._cmd("playlistinfo"):

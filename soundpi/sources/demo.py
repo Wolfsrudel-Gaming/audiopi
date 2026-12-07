@@ -111,6 +111,16 @@ class DemoSource(Source):
                     extra={"kind": "library", "file": uri})
         return True
 
+    async def swap_file(self, uri: str) -> bool:
+        import time
+        pos = self.elapsed + (time.time() - self.elapsed_at if self.status == "play" else 0.0)
+        name = uri.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        karaoke = name.endswith(".karaoke")
+        base = name[:-8] if karaoke else name
+        title = f"{base} (Karaoke)" if karaoke else base
+        self.update(title=title, elapsed=pos, extra={**self.extra, "file": uri})
+        return True
+
     async def play_station(self, station: dict) -> None:
         self.update(title="Live", artist="", album=station["name"], cover=None, duration=0.0,
                     status="play", elapsed=0.0, extra={"kind": "radio", "station": station["name"]})

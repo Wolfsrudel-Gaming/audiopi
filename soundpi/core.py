@@ -18,6 +18,11 @@ from pathlib import Path
 
 from aiohttp import ClientSession, WSMsgType, web
 
+try:                     # QR-Code für die Music-Assistant-Adresse (Handy-Kamera); ohne segno nur Text
+    import segno
+except ImportError:      # pragma: no cover
+    segno = None
+
 from . import __version__, config
 from .assistant import Assistant, Timers
 from .audio import Mixer, Speaker, run
@@ -324,13 +329,28 @@ class Soundpi:
         statt nur eine Adresse auszugeben.
         """
         ma = self.streaming
-        url = self.cfg["music_assistant"]["url"]
-        health = {"enabled": bool(self.cfg["music_assistant"].get("enabled", True)),
+        mac = self.cfg["music_assistant"]
+        url = mac["url"]
+        health = {"enabled": bool(mac.get("enabled", True)),
                   "connected": bool(ma and ma.connected), "status": ma.status_text if ma else "nicht installiert",
                   "unit": None, "service": None, "installed": False, "reachable": False, "log": [],
-                  "warnings": [], "url": url}
+                  "warnings": [], "url": url, "services": list(mac.get("services") or []),
+                  "token": Path(mac["token_file"]).is_file(),
+                  "setup_done": Path(mac["credentials_file"]).is_file(),
+                  "installing": False, "install_progress": [], "providers": [], "qr": segno is not None}
         if self.demo:
-            return {**health, **self.demo_ma, "installed": True}
+            sw = await self.mode_switch_status()
+            demo = {**health, **self.demo_ma, "installed": True, "token": True, "setup_done": True,
+                    "installing": bool(sw and sw.get("running")), "install_progress": (sw or {}).get("log", [])}
+            if demo["reachable"]:
+                demo["connected"] = True
+                demo["providers"] = [{"domain": "spotify", "name": "Spotify", "available": True},
+                                     {"domain": "tidal", "name": "Tidal", "available": False}]
+            return demo
+        sw = await self.mode_switch_status()
+        if sw and sw.get("running"):
+            health["installing"] = True
+            health["install_progress"] = sw.get("log", [])
         for unit in MA_UNITS:
             code, out = await run("systemctl", "show", unit, "-p", "LoadState,ActiveState,SubState,Result",
                                   timeout=5)
@@ -362,6 +382,17 @@ class Soundpi:
         health["warnings"] = [w for w in result.get("warnings", []) if "Music Assistant" in w or "ma-" in w]
         health["install_log"] = [] if health["reachable"] else self.install_log_tail(MA_INSTALL_LOG, 15, marker="--- ma-native.sh")
         health["docker"] = shutil.which("docker") is not None
+        if ma and ma.connected and ma.client:
+            # Welche Musikanbieter sind in MA schon eingerichtet? (Schritt „Konten verbinden“ am Display)
+            try:
+                provs = await asyncio.wait_for(ma.client.call("providers"), 4)
+                health["providers"] = [
+                    {"domain": p.get("domain"), "name": p.get("name") or p.get("domain"),
+                     "available": bool(p.get("available", True))}
+                    for p in provs or [] if isinstance(p, dict) and p.get("type") == "music"
+                    and p.get("domain") in health["services"]]
+            except Exception as exc:  # noqa: BLE001 - nur Anzeige
+                log.debug("providers: %s", exc)
         return health
 
     async def service_status(self) -> dict:
@@ -956,6 +987,21 @@ async def streaming_login(request):
     if request.remote not in ("127.0.0.1", "::1"):
         pw = None  # Passwort nur am Display selbst anzeigen, nicht im WLAN
     return web.json_response({"url": url, "user": user, "password": pw, "health": await app.streaming_health()})
+
+
+@routes.get("/api/streaming/qr.svg")
+async def streaming_qr(request):
+    """QR-Code mit der Music-Assistant-Adresse (Handy-Kamera → Browser öffnet sie). Ohne segno: 404."""
+    app = sp(request)
+    info = await app.system_info()
+    port = app.cfg["music_assistant"]["url"].rsplit(":", 1)[-1].strip("/")
+    if segno is None or not info.get("ip"):
+        return web.Response(status=404, text="QR-Code nicht verfügbar")
+    import io
+    qr = segno.make(f"http://{info['ip']}:{port}", error="m")
+    buf = io.BytesIO()
+    qr.save(buf, kind="svg", scale=6, border=2, dark="#000", light="#fff", xmldecl=True)
+    return web.Response(body=buf.getvalue(), content_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @routes.get("/api/streaming/health")

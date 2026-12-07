@@ -164,10 +164,15 @@ eigenem Netzteil versorgen); der WM8960-HAT ist am Pi 5 **ungetestet**; Fahrzeug
 ### Einmalig: Streaming-Konten verbinden
 
 Spotify, Tidal und YouTube Music laufen über [Music Assistant](https://www.music-assistant.io/)
-(Docker, installiert der Installer). Die Konten verbindest du einmal am Handy oder PC:
+(ohne Docker in eigener Python-Umgebung, installiert der Installer). Die Konten verbindest du einmal am Handy oder PC:
 
-1. Am Display **System → Streaming-Konten → Konten verbinden …** antippen – dort stehen
-   Adresse (`http://<IP>:8095`) und Zugangsdaten.
+1. Am Display **System → Streaming-Konten → Konten verbinden …** antippen. Es öffnet sich die
+   Vollbild-Seite „Streaming einrichten“: links fünf Schritte (installiert, Dienst läuft, antwortet,
+   Soundpi angemeldet, Konten verbunden), rechts Adresse (`http://<IP>:8095`) groß, QR-Code zum
+   Scannen mit der Handy-Kamera, Zugangsdaten (Passwort nur am Display selbst) und je Dienst die
+   Klickfolge. Läuft Music Assistant nicht, zeigt die Seite stattdessen den Grund, das Dienst- und
+   Installationsprotokoll und die Knöpfe **Neu starten**, **Nachinstallieren** und **Über Docker**;
+   während einer Installation läuft der Fortschritt live mit. Die Seite ist scrollbar (ziehen).
 2. Im Browser anmelden → *Einstellungen → Musikanbieter* → Spotify, Tidal, YouTube Music hinzufügen
    und jeweils mit deinem (Premium-)Konto anmelden.
 3. Fertig: Playlists, Alben und Künstler erscheinen am Display unter **Streaming**.

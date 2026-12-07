@@ -170,3 +170,35 @@ def test_ma_native_sh_structure():
     assert 'MA_REQS_URL="https://raw.githubusercontent.com/music-assistant/server/${MA_VERSION}/requirements_all.txt"' in text
     assert '-r "$reqs" "music-assistant@${MA_WHEEL_URL}"' in text
     assert "import music_assistant.controllers.webserver" in text
+
+
+def test_health_setup_fields_and_qr(client):
+    """Neue Felder für die Einrichtungsseite (Schritte, Konten, Fortschritt) und QR-Code-Route."""
+    pytest.importorskip("segno")
+    c, loop = client
+
+    async def go():
+        h = await (await c.get("/api/streaming/health")).json()
+        assert set(h["services"]) >= {"spotify", "tidal", "ytmusic"}
+        assert h["token"] is True and h["setup_done"] is True and h["installing"] is False
+        assert h["install_progress"] == [] and h["qr"] is True
+        assert {"domain", "name", "available"} <= set(h["providers"][0])
+        r = await c.get("/api/streaming/qr.svg")
+        assert r.status == 200 and r.headers["Content-Type"].startswith("image/svg+xml")
+        body = await r.text()
+        assert "<svg" in body
+
+    loop.run_until_complete(go())
+
+
+def test_ui_setup_page_wired():
+    """Vollbild-Seite statt Dialog: Markup, Stile und Skript passen zusammen."""
+    html = open("ui/index.html", encoding="utf-8").read()
+    js = open("ui/app.js", encoding="utf-8").read()
+    css = open("ui/app.css", encoding="utf-8").read()
+    for i in ("ma-sheet", "ma-steps", "ma-main", "ma-close", "ma-refresh"):
+        assert f'id="{i}"' in html, i
+    assert "renderLogin" not in js and "initMaSetup();" in js
+    for s in ("ma-restart", "ma-reinstall", "ma-docker", "/api/streaming/qr.svg", "/api/streaming/login"):
+        assert s in js, s
+    assert ".fullsheet" in css and ".ma-steps" in css and "overflow-y: auto" in css

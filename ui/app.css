@@ -307,7 +307,8 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .alarm h2 { font-size: 44px; }
 @keyframes shake { 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
 
-.dialog { background: #151b23; border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; width: 460px; }
+.dialog { background: #151b23; border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; width: 460px;
+  max-height: calc(100vh - 40px); overflow-y: auto; }   /* lange Dialoge (Fehlertexte) bleiben scrollbar */
 .dialog p { font-size: 22px; font-weight: 600; margin-bottom: 24px; }
 .dialog-actions { display: flex; gap: 12px; justify-content: flex-end; }
 
@@ -467,3 +468,48 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .ma-down { background: rgba(255, 90, 90, 0.08); border: 1px solid rgba(255, 90, 90, 0.35); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
 .ma-down .actions { margin: 8px 0 4px; }
 .ma-down pre.log { white-space: pre-wrap; max-height: 110px; overflow: auto; background: var(--panel); border-radius: 10px; padding: 6px 8px; margin: 6px 0; font-size: 11px; line-height: 1.35; word-break: break-all; }
+
+/* --- Vollbild-Seite „Streaming einrichten“ ----------------------------------------- */
+.fullsheet { position: fixed; inset: 0; z-index: 15; /* unter Dialogen (.overlay 20), Toast, Dimmen */ background: var(--bg, #0b1016); display: flex; flex-direction: column; }
+.fullsheet.hidden { display: none; }
+.fs-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); flex: none; }
+.fs-head h2 { font-size: 24px; margin: 0 0 2px; }
+.fs-headbtns { display: flex; gap: 10px; }
+.fs-headbtns .btn { height: 48px; }
+.fs-body { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+.ma-steps { padding: 16px 18px; border-right: 1px solid var(--line); overflow-y: auto; }
+.ma-steps ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ma-steps li { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border-radius: 14px; background: var(--panel); }
+.ma-steps li.now { outline: 2px solid var(--accent); }
+.ma-steps li.bad { background: rgba(251, 191, 36, .1); }
+.ma-steps li i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 15px; background: var(--panel-2); color: var(--muted); }
+.ma-steps li.ok i { background: var(--accent); color: var(--accent-ink); }
+.ma-steps li.bad i { background: var(--warn); color: #3b2a00; }
+.ma-steps li.now i { background: var(--panel-2); color: var(--text); animation: pulse 1.2s infinite; }
+.ma-steps li b { display: block; font-size: 16px; }
+.ma-steps li small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.ma-main { padding: 18px 22px; overflow-y: auto; min-height: 0; }
+.ma-hero { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; padding: 16px 18px; border-radius: 18px; background: var(--panel); margin-bottom: 14px; }
+.ma-hero .big { font-size: 28px; font-weight: 800; color: var(--accent); word-break: break-all; margin: 4px 0 8px; }
+.ma-hero img.qr { width: 150px; height: 150px; border-radius: 12px; background: #fff; padding: 4px; }
+.ma-hero dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 16px; margin: 0; }
+.ma-hero dt { color: var(--muted); }
+.ma-hero dd { margin: 0; font-weight: 700; font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+.ma-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.ma-svc { padding: 12px 14px; border-radius: 16px; background: var(--panel); font-size: 14px; line-height: 1.45; }
+.ma-svc h4 { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin: 0 0 6px; }
+.ma-svc .chip { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
+.ma-svc .chip.on { background: var(--accent); color: var(--accent-ink); }
+.ma-svc ol { margin: 0; padding-left: 18px; color: var(--muted); }
+.ma-box { padding: 14px 16px; border-radius: 18px; margin-bottom: 14px; background: var(--panel); }
+.ma-box.warn { background: rgba(251, 191, 36, .1); border: 1px solid rgba(251, 191, 36, .4); }
+.ma-box.run { border: 1px solid rgba(94, 234, 212, .35); }
+.ma-box h3 { font-size: 20px; margin: 0 0 6px; }
+.ma-box .actions { margin: 10px 0 6px; flex-wrap: wrap; }
+.ma-box .actions .btn { height: 52px; }
+.ma-log { white-space: pre-wrap; max-height: 190px; overflow-y: auto; background: rgba(0, 0, 0, .35); border-radius: 12px; padding: 8px 10px; margin: 8px 0 0; font-size: 12px; line-height: 1.4; font-family: ui-monospace, "DejaVu Sans Mono", monospace; word-break: break-all; }
+.ma-bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin: 8px 0 4px; }
+.ma-bar i { display: block; height: 100%; width: 40%; background: var(--accent); animation: slide 1.6s infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+.ma-kv { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.ma-kv b { color: var(--text); }

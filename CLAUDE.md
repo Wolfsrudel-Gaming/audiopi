@@ -92,6 +92,8 @@ Bevor zusätzliche GPIO-Hardware dazukommt, muss sie gegen diese Pins geprüft w
 - **Phase 2 – Sound:** 3,5 mm Out → Class-D-Verstärker (z. B. TPA3116) → passive Boxen
 - **Phase 3 – Smart:** Mikros aktivieren, Sprachsteuerung über Home Assistant (zweiter Pi 4 als Zentrale)
 - **Phase 4 – Multiroom:** Snapcast; Pi Zero W + 3,5" XPT2046-Display als Fernbedienung
+- **Phase 5 – DJ und Bild:** mobiles DJ-Setup auf dem Koffer, Stems/Analyse am PC als Sidecar-Dateien,
+  Beamer-Modul `/screen` (Profil `screen`) – Fahrplan mit Optionen in `docs/dj/README.md`
 
 Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddienste
 (PipeWire/ALSA, systemd) nutzen als Sonderlösungen.
@@ -207,9 +209,15 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   (A2DP-Quelle) bevorzugt auf dem zweiten Adapter (USB-Stick). `info()["adapters"]`, je Gerät `adapter`.
 - **Music-Assistant-Diagnose am Display:** `Soundpi.streaming_health()` (`systemctl show` der Einheiten
   `soundpi-music-assistant[-docker]`, GET auf `music_assistant.url`, `journalctl -u … -n 12 -o cat` – soundpi in
-  Gruppe `systemd-journal`, Installer-Warnungen aus install.json) → `GET /api/streaming/health`, im Login-Dialog
-  (`renderLogin`) mit „Neu starten“ (`POST /api/streaming/restart`, sudoers) und „Nachinstallieren“
-  (`POST /api/system/mode {"streaming": true}`). „Verbindung abgelehnt“ auf :8095 = Dienst läuft nicht.
+  Gruppe `systemd-journal`, Installer-Warnungen aus install.json) → `GET /api/streaming/health` (+ `services`, `token`,
+  `setup_done`, `installing`/`install_progress` aus `mode_switch_status()`, `providers` per MA-RPC, `qr`) auf der
+  Vollbild-Seite `#ma-sheet` „Streaming einrichten“ (`openMaSetup/renderMaSetup` in app.js, alle 3 s neu; Schritte
+  links, rechts Zustand: Installation läuft / läuft nicht mit Protokollen und „Neu starten“ (`POST
+  /api/streaming/restart`, sudoers), „Nachinstallieren“ (`POST /api/system/mode {"streaming": true}`), „Über
+  Docker“ / bereit mit URL, QR-Code `GET /api/streaming/qr.svg` (segno), Zugangsdaten, Dienst-Karten).
+  `.fullsheet` liegt unter `.overlay` (z-index 15 < 20), damit Bestätigungsdialoge darüber erscheinen; kein
+  `<main>` darin (globale `main`-Grid-Regel). `.dialog` ist scrollbar (`max-height: calc(100vh - 40px)`).
+  „Verbindung abgelehnt“ auf :8095 = Dienst läuft nicht.
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -325,6 +333,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Wheel ohne requirements_all.txt installiert). ma-native.sh installiert jetzt beide, robust mit Protokoll,
       Vorprüfung, tmp auf SD, Wiederholung; Ende-zu-Ende hier durchgespielt (Umgebung baut, `mass` startet)
       (2026-12-07)
+- [x] Einrichtungsseite „Streaming einrichten“ als Vollbild statt Dialog (Schritte, QR-Code, Konten-Karten,
+      Live-Installationsfortschritt, Protokolle, scrollbar), Dialoge scrollbar; Fahrplan `docs/dj/` (mobiles
+      DJ-Setup, Stems/Analyse am PC als Sidecar-Dateien, Tidal-Grenzen, Beamer-Modul `/screen`) (2026-12-07;
+      pytest, drei Zustände im Browser 1024×600 geprüft)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

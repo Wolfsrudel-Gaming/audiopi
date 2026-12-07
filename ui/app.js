@@ -381,77 +381,132 @@ function initStreaming() {
   $("#st-login").onclick = safe(showLogin);
 }
 
-async function showLogin() {
-  const r = await api("/api/streaming/login");
-  renderLogin(r);
-  $("#info").classList.remove("hidden");
+/* --- Streaming einrichten (Music Assistant): Vollbild-Seite --------------------------- */
+let maTimer = null, maOpenedAt = 0;
+const MA_SVC = {
+  spotify: { name: "Spotify", need: "Premium-Konto", steps: ["Einstellungen → Musikanbieter → „Spotify“ hinzufügen", "„Anmelden“ antippen – der Browser am Handy öffnet Spotify", "Konto freigeben, zurück zu Music Assistant, speichern"] },
+  tidal: { name: "Tidal", need: "HiFi-Konto", steps: ["Einstellungen → Musikanbieter → „Tidal“ hinzufügen", "Link antippen und bei Tidal anmelden", "Zurück zu Music Assistant, speichern"] },
+  ytmusic: { name: "YouTube Music", need: "Cookie aus dem Browser", steps: ["Einstellungen → Musikanbieter → „YouTube Music“", "Anleitung in Music Assistant: Cookie aus dem Browser einfügen", "Speichern"] },
+};
+
+async function showLogin() { await openMaSetup(); }
+
+async function openMaSetup() {
+  $("#ma-sheet").classList.remove("hidden");
+  maOpenedAt = Date.now();
+  await refreshMaSetup();
+  clearInterval(maTimer);
+  maTimer = setInterval(refreshMaSetup, 3000);
+}
+function closeMaSetup() { clearInterval(maTimer); maTimer = null; $("#ma-sheet").classList.add("hidden"); }
+
+async function refreshMaSetup() {
+  if ($("#ma-sheet").classList.contains("hidden")) { clearInterval(maTimer); return; }
+  try { renderMaSetup(await api("/api/streaming/login")); }
+  catch (e) { $("#ma-main").innerHTML = `<div class="ma-box warn"><h3>Soundpi antwortet nicht</h3><p class="small">${esc(e.message || e)}</p></div>`; }
 }
 
-function renderLogin(r) {
+function renderMaSetup(r) {
   const h = r.health || {};
-  const creds = r.user ? `<dl><dt>Benutzer</dt><dd>${esc(r.user)}</dd><dt>Passwort</dt><dd>${esc(r.password || "(nur am Display sichtbar)")}</dd></dl>` : "";
-  const down = !h.reachable;
-  // Läuft Music Assistant nicht, bringt die Adresse nichts ("Verbindung abgelehnt" am Handy) –
-  // dann Zustand, Protokoll und Abhilfe zeigen statt der Anleitung.
-  let state = "";
-  if (down) {
-    const why = !h.installed ? "Music Assistant ist nicht installiert (Installation fehlgeschlagen oder noch nicht fertig)."
-      : h.service === "active" ? "Dienst läuft, antwortet aber noch nicht – der erste Start dauert einige Minuten (Pakete werden nachgeladen)."
-      : h.service && h.service.startsWith("activating") ? "Dienst startet gerade – kurz warten."
-      : h.service && h.service.startsWith("failed") ? "Dienst ist abgestürzt."
-      : "Dienst läuft nicht.";
-    const log = (h.log || []).length ? `<pre class="log small">${esc(h.log.join("\n"))}</pre>` : "";
-    const ilog = (h.install_log || []).length
-      ? `<p class="muted small">Installationsprotokoll (ma-native.sh):</p><pre class="log small">${esc(h.install_log.join("\n"))}</pre>` : "";
-    const warn = (h.warnings || []).map((w) => `<p class="small bad">${esc(w)}</p>`).join("");
-    state = `<div class="ma-down">
-      <p class="bad"><b>Music Assistant läuft nicht</b> – ${esc(why)}</p>
-      <p class="muted small">Dienst: ${esc(h.unit || "–")} · Zustand: ${esc(h.service || "nicht eingerichtet")}</p>
-      ${warn}${log}${ilog}
+  const installing = !!h.installing;
+  const provs = h.providers || [];
+  const connectedSvc = provs.filter((p) => p.available).map((p) => p.domain);
+  // Schritte: Zustand aus der Gesundheitsprüfung ableiten
+  const steps = [
+    { t: "Installiert", s: h.installed ? "ok" : installing ? "now" : "bad",
+      d: h.installed ? "Python-Umgebung unter /opt/soundpi/ma" : installing ? "wird gerade installiert …" : "noch nicht installiert" },
+    { t: "Dienst läuft", s: h.service === "active" ? "ok" : h.service && h.service.startsWith("activating") ? "now" : h.installed ? "bad" : "",
+      d: h.service ? `${h.unit || ""} · ${h.service}` : "Dienst nicht eingerichtet" },
+    { t: "Antwortet", s: h.reachable ? "ok" : h.service === "active" ? "now" : "",
+      d: h.reachable ? "Port 8095 erreichbar" : h.service === "active" ? "startet, dauert beim ersten Mal Minuten" : "nicht erreichbar" },
+    { t: "Soundpi angemeldet", s: h.connected ? "ok" : h.reachable ? (h.token ? "now" : "bad") : "",
+      d: h.connected ? "verbunden" : h.token ? "Token vorhanden, verbindet …" : "kein Token – Nachinstallieren legt es an" },
+    { t: "Konten verbunden", s: connectedSvc.length ? "ok" : h.connected ? "now" : "",
+      d: connectedSvc.length ? connectedSvc.map((d) => (MA_SVC[d] || { name: d }).name).join(", ") : "am Handy im Browser erledigen" },
+  ];
+  $("#ma-steps").innerHTML = steps.map((st, i) => `<li class="${st.s}"><i>${st.s === "ok" ? "✓" : st.s === "bad" ? "!" : i + 1}</i><div><b>${st.t}</b><small>${esc(st.d)}</small></div></li>`).join("");
+  $("#ma-stepnote").textContent = installing ? "Bitte Gerät nicht ausschalten." : h.docker ? "Docker ist vorhanden (Ausweg möglich)." : "";
+
+  const url = r.url || h.url || "";
+  let main = "";
+  if (installing) {
+    const lines = h.install_progress || [];
+    main += `<div class="ma-box run"><h3>Installation läuft …</h3>
+      <p class="small muted">Music Assistant wird geladen und eingerichtet. Mit Internet dauert das 15–40 Minuten (rund 2 GB, zwei Pakete werden übersetzt). Musik läuft währenddessen weiter.</p>
+      <div class="ma-bar"><i></i></div>
+      <div class="ma-kv"><span>Seit dem Öffnen: <b>${fmtSince(maOpenedAt)}</b></span><span>Protokoll: <b>/var/log/soundpi-install.log</b></span></div>
+      <pre class="ma-log" id="ma-plog">${esc(lines.join("\n") || "… warte auf die ersten Zeilen …")}</pre></div>`;
+  } else if (!h.reachable) {
+    const why = !h.installed ? "Music Assistant ist nicht installiert – die Installation ist fehlgeschlagen oder wurde nie ausgeführt."
+      : h.service === "active" ? "Der Dienst läuft, antwortet aber noch nicht. Der erste Start dauert einige Minuten."
+      : h.service && h.service.startsWith("failed") ? "Der Dienst ist abgestürzt. Das Protokoll unten zeigt den Grund."
+      : "Der Dienst läuft nicht.";
+    const jlog = (h.log || []).length ? `<p class="small muted" style="margin-top:8px">Dienst-Protokoll (journal):</p><pre class="ma-log">${esc(h.log.join("\n"))}</pre>` : "";
+    const ilog = (h.install_log || []).length ? `<p class="small muted" style="margin-top:8px">Installationsprotokoll (ma-native.sh):</p><pre class="ma-log">${esc(h.install_log.join("\n"))}</pre>` : "";
+    const warn = (h.warnings || []).map((w) => `<p class="small" style="color:var(--warn)">${esc(w)}</p>`).join("");
+    main += `<div class="ma-box warn"><h3>Music Assistant läuft nicht</h3><p class="small">${esc(why)}</p>${warn}
       <div class="actions">
         <button class="btn" id="ma-restart"><i data-icon="restart"></i>Neu starten</button>
-        <button class="btn" id="ma-reinstall"><i data-icon="cloud"></i>Nachinstallieren</button>
+        <button class="btn accent" id="ma-reinstall"><i data-icon="cloud"></i>Nachinstallieren</button>
         <button class="btn" id="ma-docker"><i data-icon="cloud"></i>Über Docker</button>
-        <button class="btn ghost" id="ma-recheck">Erneut prüfen</button>
       </div>
-      <p class="muted small">Nachinstallieren lädt Music Assistant erneut in die eigene Python-Umgebung (System → Betriebsart zeigt den Fortschritt, 10–30 Minuten mit Internet). „Über Docker“ ist der Ausweg, wenn das wiederholt scheitert: fertiges Paket${h.docker ? "" : ", lädt dazu Docker (~300 MB)"}.</p>
-    </div>`;
+      <p class="small muted">Nachinstallieren: eigene Python-Umgebung neu aufbauen (15–40 Min., braucht Internet). Über Docker: fertiges Paket als Ausweg${h.docker ? "" : ", lädt Docker dazu (~300 MB)"}.</p>
+      ${jlog}${ilog}</div>`;
+  } else {
+    const creds = r.user ? `<dl><dt>Benutzer</dt><dd>${esc(r.user)}</dd><dt>Passwort</dt><dd>${esc(r.password || "nur am Display sichtbar")}</dd></dl>`
+      : h.setup_done ? `<p class="small muted">Zugangsdaten stehen auf dem Pi in /etc/soundpi/music-assistant.txt.</p>`
+      : `<p class="small muted">Noch kein Admin-Konto – „Nachinstallieren“ legt es an (nur in den ersten 15 Minuten nach dem Start von Music Assistant möglich).</p>`;
+    const qr = h.qr && url ? `<img class="qr" alt="QR-Code" src="/api/streaming/qr.svg?u=${encodeURIComponent(url)}">` : "";
+    main += `<div class="ma-hero"><div>
+        <p class="small muted">Am Handy oder PC im selben WLAN öffnen (QR-Code scannen):</p>
+        <div class="big">${esc(url)}</div>${creds}</div>${qr}</div>`;
+    main += `<div class="ma-grid">` + (h.services || Object.keys(MA_SVC)).map((d) => {
+      const s = MA_SVC[d] || { name: d, need: "", steps: [] };
+      const on = connectedSvc.includes(d);
+      return `<div class="ma-svc"><h4>${esc(s.name)}<span class="chip ${on ? "on" : ""}">${on ? "verbunden" : "offen"}</span></h4>
+        ${s.need ? `<p class="small muted">Braucht: ${esc(s.need)}</p>` : ""}<ol>${s.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>`;
+    }).join("") + `</div>`;
+    main += `<div class="ma-box"><h3>Danach</h3><p class="small muted">Die Bibliothek erscheint unter „Streaming“ auf dem Display, Sprachbefehl „… auf Spotify/Tidal“. Bei Problemen: <b>Neu starten</b> oder <b>Prüfen</b> oben rechts.</p>
+      <div class="actions"><button class="btn" id="ma-restart"><i data-icon="restart"></i>Music Assistant neu starten</button></div></div>`;
   }
-  $("#info-body").innerHTML = `
-    ${state}
-    <p>Konten verbindest du am Handy oder PC (im selben WLAN)${down ? " – sobald Music Assistant läuft" : ""}:</p>
-    <div class="big ${down ? "muted" : ""}">${esc(r.url || "http://<IP-des-Soundpi>:8095")}</div>
-    ${creds}
-    <ol><li>Adresse öffnen und anmelden</li>
-    <li>Einstellungen → Musikanbieter → <b>Spotify</b>, <b>Tidal</b> bzw. <b>YouTube Music</b> hinzufügen</li>
-    <li>Mit deinem Konto anmelden – fertig, die Bibliothek erscheint hier unter „Streaming“</li></ol>`;
-  renderIcons($("#info-body"));
-  const recheck = safe(async () => { renderLogin(await api("/api/streaming/login")); });
+  $("#ma-main").innerHTML = main;
+  renderIcons($("#ma-main"));
+  const plog = $("#ma-plog"); if (plog) plog.scrollTop = plog.scrollHeight;
+  bindMaButtons();
+}
+
+function fmtSince(t0) {
+  const s = Math.max(0, Math.round((Date.now() - t0) / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+function bindMaButtons() {
   const rs = $("#ma-restart");
   if (rs) rs.onclick = safe(async () => {
     rs.disabled = true; rs.textContent = "Startet …";
     const res = await api("/api/streaming/restart", {});
     toast(res.ok ? "Music Assistant neu gestartet – antwortet in 1–3 Minuten" : `Neustart fehlgeschlagen: ${res.output || ""}`);
-    renderLogin({ ...(await api("/api/streaming/login")), health: res.health });
+    await refreshMaSetup();
   });
   const ri = $("#ma-reinstall");
   if (ri) ri.onclick = safe(async () => {
-    if (!(await confirmDialog("Music Assistant nachinstallieren? Braucht Internet, dauert 10–30 Minuten; Musik läuft weiter."))) return;
+    if (!(await confirmDialog("Music Assistant nachinstallieren? Braucht Internet, dauert 15–40 Minuten; Musik läuft weiter."))) return;
     await api("/api/system/mode", { streaming: true });
-    $("#info").classList.add("hidden");
-    toast("Installation läuft – Fortschritt unter System → Betriebsart");
-    show("system");
+    toast("Installation läuft – Fortschritt hier auf der Seite");
+    await refreshMaSetup();
   });
   const rd = $("#ma-docker");
   if (rd) rd.onclick = safe(async () => {
     if (!(await confirmDialog("Music Assistant über Docker installieren? Braucht Internet, dauert 10–20 Minuten; die eigene Python-Umgebung wird nicht mehr genutzt."))) return;
     await api("/api/system/mode", { streaming: true, ma_docker: true });
-    $("#info").classList.add("hidden");
-    toast("Installation über Docker läuft – Fortschritt unter System → Betriebsart");
-    show("system");
+    toast("Installation über Docker läuft – Fortschritt hier auf der Seite");
+    await refreshMaSetup();
   });
-  const rc = $("#ma-recheck");
-  if (rc) rc.onclick = recheck;
+}
+
+function initMaSetup() {
+  $("#ma-close").onclick = closeMaSetup;
+  $("#ma-refresh").onclick = safe(refreshMaSetup);
 }
 
 /* --- Bildschirmtastatur ----------------------------------------------------------- */
@@ -1335,6 +1390,7 @@ function init() {
   initMode();
   initService();
   initDragScroll();
+  initMaSetup();
   initSlider();
   initTimer();
   initSystem();

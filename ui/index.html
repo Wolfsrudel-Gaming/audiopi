@@ -338,6 +338,24 @@
   </div>
 
   <!-- Info-Dialog -->
+  <!-- Streaming einrichten (Music Assistant): Vollbild-Seite mit Schritten, Fortschritt, QR-Code -->
+  <div id="ma-sheet" class="fullsheet hidden">
+    <header class="fs-head">
+      <div>
+        <h2>Streaming einrichten</h2>
+        <p class="muted small" id="ma-sub">Spotify, Tidal und YouTube Music laufen über Music Assistant auf dem Pi.</p>
+      </div>
+      <div class="fs-headbtns">
+        <button class="btn ghost" id="ma-refresh"><i data-icon="restart"></i>Prüfen</button>
+        <button class="btn" id="ma-close"><i data-icon="close"></i>Schließen</button>
+      </div>
+    </header>
+    <div class="fs-body">
+      <aside class="ma-steps"><ol id="ma-steps"></ol><p class="muted small" id="ma-stepnote"></p></aside>
+      <div class="ma-main" id="ma-main"></div>
+    </div>
+  </div>
+
   <div id="info" class="overlay hidden">
     <div class="dialog wide">
       <div id="info-body"></div>

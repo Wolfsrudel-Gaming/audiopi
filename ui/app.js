@@ -115,6 +115,7 @@ function applyState(st) {
   renderCall();
   renderKids();
   renderNet();
+  if (st.dj && prev && prev.dj && prev.dj.running !== st.dj.running && view === "system") loadDj();
   $("#mic").classList.toggle("muted", st.mic_muted);
   setIcon($("#mic"), st.mic_muted ? "micoff" : "mic");
   $("#mic-off-chip").classList.toggle("hidden", !st.mic_muted);
@@ -676,6 +677,7 @@ const MODULES = [
   ["streaming", "Streaming: Music Assistant", "Spotify, Tidal, YouTube Music am Display – lädt ca. 1 GB"],
   ["tidal", "Tidal Connect (inoffiziell)", "Soundpi in der Tidal-App als Gerät (Docker, ohne Titelanzeige)"],
   ["bluetooth", "Bluetooth", "Empfang vom Handy, Lautsprecher als Ausgang, Freisprechen"],
+  ["dj", "DJ-Modus: Mixxx", "Auflegen mit USB-Controller (Numark Mixtrack …), Start am Display – lädt ca. 300 MB"],
 ];
 function renderMode() {
   const card = $("#mode-card");
@@ -738,7 +740,7 @@ function initMode() {
       : `„${label}“ abschalten? Die Dienste werden gestoppt, Programmdateien bleiben; Dienste starten neu.`);
   }));
   $("#mode-full").onclick = safe(() => changeMode({ full: true },
-    "Vollpaket nachrüsten? Alle Bausteine (Sprache, Streaming, Tidal Connect, Bluetooth, Klangprozessor, Fahrzeug, Multiroom) werden geladen – bis zu 2 GB, dauert einige Minuten. Danach lässt sich jede Betriebsart hier sofort wählen."));
+    "Vollpaket nachrüsten? Alle Bausteine (Sprache, Streaming, Tidal Connect, Bluetooth, DJ-Modus, Klangprozessor, Fahrzeug, Multiroom) werden geladen – bis zu 2 GB, dauert einige Minuten. Danach lässt sich jede Betriebsart hier sofort wählen."));
   $("#mode-reboot").onclick = safe(async () => {
     if (!(await confirmDialog("Soundpi jetzt neu starten? Die Änderung braucht einen Neustart."))) return;
     await api("/api/system/reboot", {});
@@ -779,6 +781,49 @@ function initService() {
   $("#svc-terminal").onclick = safe(() => serviceAction("terminal"));
   $("#svc-desktop").onclick = safe(() => serviceAction("desktop", "Oberfläche beenden und den Desktop zeigen? Zurück geht es über das Symbol „Soundpi“ auf dem Desktop oder vom Handy aus."));
   $("#svc-kiosk").onclick = safe(() => serviceAction("kiosk"));
+}
+
+/* --- DJ-Modus (System): Mixxx mit USB-Controller starten -------------------------------- */
+let dj = null;
+function renderDj() {
+  const card = $("#dj-card");
+  const on = dj && (dj.enabled || dj.running);
+  card.classList.toggle("hidden", !on);
+  if (!on) return;
+  if (!dj.available) {
+    $("#dj-info").textContent = dj.problem || "DJ-Modus ist eingeschaltet, aber scripts/dj.sh fehlt – Installer erneut ausführen.";
+    $("#dj-steps").innerHTML = ""; $("#dj-start").disabled = true; return;
+  }
+  const steps = [
+    { ok: dj.installed, t: "Mixxx", d: dj.installed ? `Version ${dj.version || "?"}` : "nicht installiert – Baustein oben dazuschalten" },
+    { ok: !!dj.controller, t: "Controller (USB)", d: dj.controller || "kein DJ-Controller erkannt – einstecken, dann „Prüfen“" },
+    { ok: !!dj.card, t: "Audio", d: dj.card ? `über den Controller (${dj.card}): Master + Vorhören` : "über Soundpi-Gerät „music“ (nur Master, kein Vorhören)", soft: true },
+    { ok: !!dj.mapping, t: "Tastenbelegung", d: dj.mapping ? dj.mapping.replace(".midi.xml", "") : "kein passendes Mapping – in Mixxx unter Einstellungen → Controller wählen", soft: true },
+  ];
+  $("#dj-steps").innerHTML = steps.map((s, i) => `<div class="${s.ok ? "ok" : s.soft ? "" : "bad"}"><i>${s.ok ? "✓" : i + 1}</i><div><b>${s.t}</b><small>${esc(s.d)}</small></div></div>`).join("");
+  $("#dj-info").textContent = dj.running ? `Mixxx läuft im Vollbild${dj.since ? ` seit ${new Date(dj.since * 1000).toLocaleTimeString("de-DE", { timeStyle: "short" })}` : ""} – Soundpi pausiert solange.`
+    : dj.session === false ? "Keine Desktop-Sitzung – Mixxx läuft nur am Display des Pi."
+    : "Mixxx ist ein freies DJ-Programm (zwei Decks, Sync, Loops, Effekte). Musik aus dem Soundpi-Ordner; Streaming-Dienste gehen in Mixxx nicht.";
+  $("#dj-start").classList.toggle("hidden", !!dj.running);
+  $("#dj-start").disabled = !dj.installed || dj.session === false;
+  $("#dj-stop").classList.toggle("hidden", !dj.running);
+  $("#dj-note").textContent = dj.card ? "Master-Ausgang des Controllers an den Verstärker bzw. Live-Eingang des Koffers; Kopfhörer an den Controller. Beim ersten Start: Musikordner bestätigen, danach merkt sich Mixxx alles."
+    : "Ohne Controller-Audio spielt Mixxx über die Soundpi-Anlage; Vorhören mit Kopfhörer geht dann nicht.";
+}
+async function loadDj() {
+  try { dj = await api("/api/dj"); } catch (e) { dj = null; }
+  renderDj();
+}
+async function djAction(action, text) {
+  if (text && !(await confirmDialog(text))) return;
+  const r = await api("/api/dj", { action });
+  toast(r.output || (r.ok ? "Erledigt" : "Fehlgeschlagen"));
+  if (r.dj) { dj = r.dj; renderDj(); }
+}
+function initDj() {
+  $("#dj-start").onclick = safe(() => djAction("start", "Mixxx im Vollbild starten? Die Soundpi-Wiedergabe pausiert; zurück zur Oberfläche über „Mixxx beenden“ (auch vom Handy aus) oder Mixxx schließen."));
+  $("#dj-stop").onclick = safe(() => djAction("stop", "Mixxx beenden?"));
+  $("#dj-refresh").onclick = safe(loadDj);
 }
 
 /* --- Scrollen mit Maus-artigen Touch-Displays: Ziehen in Listen/Karten scrollt ----------- */
@@ -1193,6 +1238,7 @@ async function loadSystem() {
   netIp = info.ip || null; if (info.hostname) netHost = info.hostname; renderNet();
   modeInfo = info.install || null; modeSwitch = info.mode_switch || null; renderMode();
   loadService();
+  loadDj();
   const throttled = info.throttled;
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
@@ -1391,6 +1437,7 @@ function init() {
   initService();
   initDragScroll();
   initMaSetup();
+  initDj();
   initSlider();
   initTimer();
   initSystem();

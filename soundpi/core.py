@@ -31,6 +31,8 @@ from .bluealsa import Bluealsa
 from .btout import BtOutput, btout_routes
 from .car.api import car_routes
 from .car.controller import Car
+from .dj import Dj
+from .dj import routes as dj_routes
 from .dsp.api import dsp_routes
 from .dsp.manager import Dsp, DspMixer
 from .handsfree import Handsfree, handsfree_routes
@@ -60,7 +62,7 @@ MA_UNITS = ("soundpi-music-assistant", "soundpi-music-assistant-docker")   # nat
 MA_NATIVE_BIN = "/opt/soundpi/ma/venv/bin/mass"
 MA_INSTALL_LOG = "/var/log/soundpi-ma-install.log"   # schreibt scripts/ma-native.sh
 # Bausteine, die sich am Display einzeln dazu- oder abschalten lassen (Schlüssel in install.conf -> API-Name)
-MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth"}
+MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth", "DJ": "dj"}
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
     # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
     "restart-audio": ["soundpi-camilladsp", "mpd", "raspotify", "shairport-sync", "soundpi-squeezelite",
@@ -86,7 +88,7 @@ class Soundpi:
         self.profile = cfg["general"].get("profile", "home")
         # Demo: nachgestellte Installation (Vollpaket nachrüsten, Bausteine schalten) ohne Installer
         self.demo_install = {"full": False, "dsp": bool(cfg["dsp"].get("enabled")), "multiroom": "off",
-                             "voice": True, "streaming": True, "tidal": False, "bluetooth": True}
+                             "voice": True, "streaming": True, "tidal": False, "bluetooth": True, "dj": False}
         self._demo_switch_until = 0.0
         self.demo_ma = {"unit": "soundpi-music-assistant", "service": "active", "reachable": True, "log": []}
         self.demo_service = {"ssh": "off", "kiosk": True, "session": True, "user": "pi", "terminal": "lxterminal"}
@@ -98,6 +100,7 @@ class Soundpi:
             except Exception as exc:          # kaputte dsp.json o. Ä. darf den Core nicht verhindern
                 log.error("Klangprozessor nicht nutzbar, Lautstärke läuft über ALSA: %s", exc)
         self.mixer = DspMixer(cfg, self.dsp) if self.dsp else Mixer(cfg)
+        self.dj = Dj(self)   # DJ-Modus: Mixxx + USB-Controller (scripts/dj.sh)
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -242,6 +245,7 @@ class Soundpi:
             "listen": not self.mic_muted and self.kids.listening_allowed() and not self.in_call,
             "call": self.handsfree.snapshot() if self.handsfree else None,
             "bt_output": self.btout.snapshot() if self.btout else None,
+            "dj": self.dj.snapshot(),
             "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),
@@ -288,7 +292,8 @@ class Soundpi:
         info = {"profile": self.profile, "full": False, "dsp": bool(self.dsp), "multiroom": "off",
                 "streaming": bool(self.cfg["music_assistant"].get("enabled")),
                 "bluetooth": bool(self.cfg["bluetooth"].get("enabled")), "tidal": False,
-                "voice": bool(self.cfg["voice"].get("enabled")), "switchable": self.demo,
+                "voice": bool(self.cfg["voice"].get("enabled")), "dj": bool(self.cfg["dj"].get("enabled")),
+                "switchable": self.demo,
                 "modes": config.MODES, "modules": list(MODULES.values()), "result": None}
         if self.demo:
             info.update(self.demo_install)
@@ -1220,7 +1225,7 @@ async def system_mode(request):
     """Betriebsart oder Bausteine ändern – alles vom Display aus, ohne SSH.
 
     Body: {"profile": "home|car|case|satellite|full"?, "dsp": bool?, "multiroom": "off|server|client"?,
-           "voice"|"streaming"|"tidal"|"bluetooth": bool?, "full": true?, "ma_docker": true?}
+           "voice"|"streaming"|"tidal"|"bluetooth"|"dj": bool?, "full": true?, "ma_docker": true?}
     Ohne "profile" bleibt die Betriebsart; "full": true rüstet eine abgespeckte Installation zum
     Vollpaket nach (alle Bausteine). Ruft scripts/mode.sh (sudo), das install.sh --update mit der
     neuen Auswahl im Hintergrund startet; fehlende Bausteine werden nachgeladen, soundpi-core wird
@@ -1285,6 +1290,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(measure_routes)
     app.add_routes(handsfree_routes)
     app.add_routes(btout_routes)
+    app.add_routes(dj_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

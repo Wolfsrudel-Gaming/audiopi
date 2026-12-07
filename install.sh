@@ -30,6 +30,7 @@
 #      --streaming / --no-streaming   Music Assistant (Spotify/Tidal/YouTube Music am Display) an/aus
 #      --tidal / --no-tidal           Tidal Connect (inoffiziell) an/aus
 #      --bluetooth / --no-bluetooth   Bluetooth (Empfang, Lautsprecher als Ausgang, Freisprechen) an/aus
+#      --dj / --no-dj                 DJ-Modus: Mixxx mit USB-Controller (Start am Display) an/aus
 #      --kiosk / --no-kiosk           Vollbild-Oberfläche beim Booten an/aus
 #                         Die Bausteine merkt sich der Installer; ein späterer Aufruf (auch --update
 #                         und der Schalter am Display) kann sie einzeln dazu- oder abschalten.
@@ -59,9 +60,9 @@ VOSK_URL="https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip"
 PIPER_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium"
 PIPER_VOICE="de_DE-thorsten-medium"
 
-YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; TARGET_USER="${SUDO_USER:-}"
+YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; DJ=0; TARGET_USER="${SUDO_USER:-}"
 UPDATE=0; AUTO_UPDATE=1
-VOICE_CLI=""; KIOSK_CLI=""; STREAMING_CLI=""; TIDAL_CLI=""; BT_CLI=""; FULL_CLI=""   # Bausteine von der Kommandozeile
+VOICE_CLI=""; KIOSK_CLI=""; STREAMING_CLI=""; TIDAL_CLI=""; BT_CLI=""; DJ_CLI=""; FULL_CLI=""   # Bausteine von der Kommandozeile
 PROFILE=""; DSP=""          # leer = aus der letzten Installation übernehmen bzw. Standard
 MULTIROOM=""; MR_SERVER=""
 MA_MODE=""                  # native | docker (leer = automatisch: native auf Trixie/aarch64)
@@ -122,6 +123,8 @@ while [ $# -gt 0 ]; do
     --no-tidal) TIDAL=0; TIDAL_CLI=0 ;;
     --bluetooth) BT=1; BT_CLI=1 ;;
     --no-bluetooth) BT=0; BT_CLI=0 ;;
+    --dj) DJ=1; DJ_CLI=1 ;;
+    --no-dj) DJ=0; DJ_CLI=0 ;;
     --full) FULL_CLI=1 ;;
     --no-auto-update) AUTO_UPDATE=0 ;;
     --update) UPDATE=1; YES=1; BOOTCFG=0 ;;
@@ -156,6 +159,7 @@ if [ -f "$ETC/install.conf" ]; then
     [ -n "$STREAMING_CLI" ] && STREAMING="$STREAMING_CLI"
     [ -n "$TIDAL_CLI" ] && TIDAL="$TIDAL_CLI"
     [ -n "$BT_CLI" ] && BT="$BT_CLI"
+    [ -n "$DJ_CLI" ] && DJ="$DJ_CLI"
   fi
 fi
 [ "$UPDATE" = 1 ] && [ "$FIRST_INSTALL" = 1 ] && fail "--update geht erst nach einer normalen Installation (sudo ./install.sh)"
@@ -173,9 +177,10 @@ if [ "$FULL_NEW" = 1 ]; then
   [ -z "$STREAMING_CLI" ] && STREAMING=1
   [ -z "$TIDAL_CLI" ] && TIDAL=1
   [ -z "$BT_CLI" ] && BT=1
+  [ -z "$DJ_CLI" ] && DJ=1
 fi
 # Bausteine ausdrücklich gewählt (Kommandozeile oder Vollpaket neu): Schalter auch in config.toml eintragen
-MODULES_CLI=0; { [ -n "$VOICE_CLI" ] || [ -n "$STREAMING_CLI" ] || [ -n "$TIDAL_CLI" ] || [ -n "$BT_CLI" ] || [ "$FULL_NEW" = 1 ]; } && MODULES_CLI=1
+MODULES_CLI=0; { [ -n "$VOICE_CLI" ] || [ -n "$STREAMING_CLI" ] || [ -n "$TIDAL_CLI" ] || [ -n "$BT_CLI" ] || [ -n "$DJ_CLI" ] || [ "$FULL_NEW" = 1 ]; } && MODULES_CLI=1
 SAVED_DSP="$(saved DSP)"
 if [ -n "$DSP_CLI" ]; then DSP="$DSP_CLI"
 elif [ -n "$SAVED_DSP" ] && [ "$PROFILE" = "${SAVED_PROFILE:-home}" ]; then DSP="$SAVED_DSP"
@@ -244,6 +249,7 @@ cat <<EOF
       • $( [ $STREAMING = 1 ] && echo "Music Assistant ($( [ "$MA_MODE" = native ] && echo "eigene Python-3.14-Umgebung unter $APP/ma, kein Docker" || echo "Docker")) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
       • $( [ $TIDAL = 1 ] && echo "Tidal Connect (inoffiziell, Docker, mit Rückfrage)" || echo "kein Tidal Connect")
       • $( [ $BT = 1 ] && echo "Bluetooth (bluez-alsa): Empfang vom Handy, Lautsprecher/Kopfhörer als Ausgang, Freisprechen (Kernel-Modul snd-aloop)" || echo "kein Bluetooth")
+      • $( [ $DJ = 1 ] && echo "DJ-Modus: Mixxx (Paket, ~300 MB) mit USB-Controller, Start am Display" || echo "kein DJ-Modus")
       • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )$( [ "$PROFILE" = full ] && echo " – Vollpaket: alles installiert, Betriebsart am Display (System → Betriebsart)" )$( [ "$FULL" = 1 ] && [ "$PROFILE" != full ] && echo " (Vollpaket: alle Bausteine bleiben installiert)" )
       • $( case "$MULTIROOM" in server) echo "Multiroom-Zentrale: Pakete snapserver + snapclient, /etc/snapserver.conf, /etc/default/snapclient, /etc/asound.conf mit Sendeweg (ca. 0,6 s Verzögerung)" ;; client) echo "Multiroom-Empfänger: Paket snapclient, /etc/default/snapclient (Zentrale: ${MR_SERVER:-automatisch finden})" ;; *) echo "kein Multiroom" ;; esac )
       • $( [ "$DSP" = 1 ] && echo "Klangprozessor CamillaDSP $CDSP_VERSION + Kernel-Modul snd-aloop, /etc/asound.conf mit Loopback" || echo "kein Klangprozessor (Lautstärke direkt am HAT)")
@@ -287,6 +293,11 @@ if [ "$KIOSK" = 1 ]; then
 fi
 apt-get install -y -qq --no-install-recommends "${PKGS[@]}"
 ok "Pakete installiert"
+if [ "$DJ" = 1 ]; then
+  # Mixxx (Trixie 2.5, Bookworm 2.3) – eigener Schritt, damit ein fehlendes Paket nicht alles stoppt
+  if command -v mixxx >/dev/null 2>&1 || apt-get install -y -qq mixxx; then ok "Mixxx installiert ($(mixxx --version 2>/dev/null | head -n 1 || echo '?'))"
+  else warn "Mixxx ließ sich nicht installieren (Paket 'mixxx' fehlt in den Quellen?) – DJ-Modus ohne Programm"; fi
+fi
 
 # --- 1b. Soundkarte erkennen ------------------------------------------------------------
 # Reihenfolge: in config.toml eingetragene Karte (wenn vorhanden) > WM8960-HAT > USB-/I2S-Karte >
@@ -520,12 +531,13 @@ APPLY_SELECTION=0; { [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ]; } && APPLY_S
 if true; then
   [ "$PROFILE_CHANGED" = 1 ] && backup "$ETC/config.toml"
   python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" \
-    "$APPLY_MODULES" "$VOICE" "$STREAMING" "$BT" "$APPLY_SELECTION" "$CTL_CARD" "$CAPTURE_CARD" "$MASTER_CONTROL" "$CARD" <<'PY'
+    "$APPLY_MODULES" "$VOICE" "$STREAMING" "$BT" "$APPLY_SELECTION" "$CTL_CARD" "$CAPTURE_CARD" "$MASTER_CONTROL" "$CARD" "$DJ" <<'PY'
 import re, sys
 path, profile, dsp = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 multiroom, mr_server = sys.argv[4], sys.argv[5]
 apply_modules = sys.argv[6] == "1"
-modules = {"voice": sys.argv[7] == "1", "music_assistant": sys.argv[8] == "1", "bluetooth": sys.argv[9] == "1"}
+modules = {"voice": sys.argv[7] == "1", "music_assistant": sys.argv[8] == "1", "bluetooth": sys.argv[9] == "1",
+           "dj": sys.argv[15] == "1"}
 apply_selection = sys.argv[10] == "1"
 ctl_card, capture_card, master_control, real_card = sys.argv[11:15]
 text = open(path, encoding="utf-8").read()
@@ -1028,6 +1040,7 @@ KIOSK=$KIOSK
 STREAMING=$STREAMING
 TIDAL=$TIDAL
 BT=$BT
+DJ=$DJ
 PROFILE="$PROFILE"
 FULL=$FULL
 DSP=$DSP

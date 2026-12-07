@@ -49,6 +49,7 @@ Rollen und Erweiterungen:
 | `sudo ./install.sh --dsp` | zusätzlich Klangprozessor (CamillaDSP: Equalizer, Weichen, Laufzeit, Einmessen) – Seite **Klang** (`/sound`) |
 | `sudo ./install.sh --profile car` | Autoradio: Fahr-Ansicht als Startseite, Dienst `soundpi-car` (Zündung, Verstärker-Freigabe, Lenkradtasten), Klangprozessor an – [docs/auto](docs/auto/README.md) |
 | `sudo ./install.sh --profile case` | Sound-Koffer: Klangprozessor an, Soundkarte und Live-Eingang am Display wählbar, Fahr-Ansicht per Schalter – [docs/koffer](docs/koffer/README.md) |
+| `sudo ./install.sh --dj` | DJ-Modus: Mixxx mit USB-Controller, Start am Display unter System → DJ-Modus |
 | `sudo ./install.sh --multiroom server` | dieser Soundpi wird Multiroom-Zentrale (Snapcast) – [docs/multiroom](docs/multiroom/README.md) |
 | `sudo ./install.sh --profile satellite --multiroom-server soundpi.local` | Empfänger in einem weiteren Raum (zweiter Pi; ESP32-Variante siehe Doku) |
 | `sudo ./install.sh --profile full` | **Vollpaket:** alle Bausteine werden installiert (Klangprozessor, Fahrzeug-Dienst, Snapcast, Einmessen, Bluetooth-Ausgang, Freisprechen, Music Assistant). Die Betriebsart wird danach am Display gewählt – siehe unten |
@@ -150,6 +151,24 @@ Terminalfenster über der Oberfläche, am Display bedienbar), **Desktop zeigen**
 Vollbild-Oberfläche; zurück über das Symbol „Soundpi“ auf dem Desktop oder vom Handy aus über
 „Oberfläche starten“). Raspberry Pi OS bleibt die Grundlage (Kernel, Treiber, Desktop) – Soundpi ist
 die Oberfläche, die beim Start sofort erscheint und von der aus alles erreichbar ist.
+
+### DJ-Modus: Mixxx mit USB-Controller
+
+Baustein **DJ-Modus** (`sudo ./install.sh --dj` oder Schalter unter System → Betriebsart) installiert
+[Mixxx](https://mixxx.org) (freies DJ-Programm, Trixie: 2.5). Unter **System → DJ-Modus** zeigt die
+Karte vier Punkte: Mixxx installiert, erkannter USB-Controller (z. B. Numark Mixtrack Platinum/FX –
+Hersteller inMusic/Numark, Pioneer DJ, Hercules, Native Instruments, Akai werden erkannt), Audio
+(über das Interface des Controllers: Master auf Kanal 1/2, Vorhören auf 3/4; ohne Controller-Audio über
+das Soundpi-Gerät `music`) und die mitgelieferte Tastenbelegung (Mapping). **Mixxx starten** öffnet
+Mixxx im Vollbild über der Oberfläche; Soundpi pausiert solange. Beim ersten Start legt `scripts/dj.sh`
+die Mixxx-Einstellungen an (`~/.mixxx/mixxx.cfg`, `soundconfig.xml`: Musikordner `/srv/soundpi/music`,
+Tonart als Camelot/„Lancelot“, Controller eingeschaltet, Mapping zugeordnet) – vorhandene Einstellungen
+bleiben unangetastet. Zurück zur Oberfläche: Mixxx schließen oder **Mixxx beenden** (auch vom Handy aus).
+
+Verkabelung Koffer: Master-Ausgang des Controllers → Live-Eingang des Koffers (oder direkt in den
+Verstärker), Kopfhörer an den Controller. **Streaming-Dienste gehen in Mixxx nicht** (Tidal, Spotify):
+Mixxx spielt Dateien. Wer mit dem **Tidal-DJ-Abo** auflegen will, nutzt Serato/VirtualDJ am Laptop und
+den Koffer als Anlage – siehe [docs/dj](docs/dj/README.md).
 
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 

@@ -34,6 +34,12 @@ enabled = true
 # Reihenfolge = Vorrang bei "Spiel …" ohne Dienstangabe ("Spiel Queen" -> zuerst Spotify)
 services = ["spotify", "tidal", "ytmusic"]
 
+# DJ-Modus: Mixxx mit USB-Controller (Numark Mixtrack Platinum/FX …), Start am Display unter
+# System → DJ-Modus. Baustein des Installers (sudo ./install.sh --dj oder Schalter am Display).
+[dj]
+enabled = false
+music_dir = "/srv/soundpi/music"
+
 [bluetooth]
 enabled = true
 pair_timeout = 120            # Sekunden sichtbar nach "Handy koppeln"

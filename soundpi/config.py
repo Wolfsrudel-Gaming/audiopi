@@ -120,6 +120,13 @@ DEFAULTS: dict = {
         "max_db": 0.0,
         "service": "soundpi-camilladsp",
     },
+    # DJ-Modus: Mixxx (Paket) mit USB-Controller, Start am Display (System → DJ-Modus). Baustein
+    # "dj" des Installers (sudo ./install.sh --dj). Audio läuft über den Controller (Master + Vorhören)
+    # oder, ohne eigenes Interface, über das Soundpi-Gerät "music".
+    "dj": {
+        "enabled": False,
+        "music_dir": "/srv/soundpi/music",
+    },
     # Betrieb im Auto: Zündung, Verstärker-Freigabe, Lenkstock-Fernbedienung, Fahrsperre.
     # Die GPIOs bedient der eigene Dienst soundpi-car (System-Python + lgpio).
     "car": {

@@ -21,27 +21,29 @@ so, sie sind ein Mindestmaß, keine Empfehlung. Musik gehört nach `/srv/soundpi
 
 ## 1. Mobiles DJ-Setup auf dem Koffer
 
-Der Pi ist kein Rechner für zwei Decks mit Zeitdehnung in Echtzeit **plus** Oberfläche **plus** Streaming.
-Realistisch sind zwei Stufen:
+Vorhanden: ein USB-DJ-Controller (Numark Mixtrack Platinum / Platinum FX, eigenes Audio-Interface mit
+Master- und Kopfhörerausgang), ein Tidal-Konto mit DJ-Abo (Serato, VirtualDJ am Laptop). Daraus ergeben
+sich zwei Wege, die sich nicht ausschließen:
 
-**Stufe 1 – „Auflegen light“ (Pi allein):** Warteschlange mit Übergang (Crossfade, Beat-nah geschnitten),
-Tempo-Anzeige, Tonart-Anzeige, Cue-Punkte, Hot-Start, Lautstärke-Kurve je Titel. Das deckt Party, Vereinsfest,
-Hochzeit ab. Technisch: MPD-Crossfade reicht nicht (kein Beat-Bezug) → eigener Abspieler über
-GStreamer oder PipeWire-Filter-Chain mit zwei Decks, Mischung in CamillaDSP (zwei Eingänge → Mixer-Stufe,
-Fader über Websocket; die Pipeline-Struktur ist dafür vorbereitet).
+| Weg | Aufbau | Was geht | Stand |
+|---|---|---|---|
+| **A: Mixxx auf dem Pi** (Baustein `--dj`, umgesetzt 2026-12-07) | Controller per USB am Pi, Mixxx im Vollbild über der Soundpi-Oberfläche, Master vom Controller in den Live-Eingang des Koffers oder direkt in den Verstärker, Kopfhörer am Controller | Zwei Decks, Sync, Loops, Effekte, Mapping für Mixtrack Platinum/FX mitgeliefert, Musik aus `/srv/soundpi/music` (plus Sidecars aus Abschnitt 2). Keine Streaming-Dienste. | Karte System → DJ-Modus; auf echter Hardware noch nicht gelaufen (Pi 5 empfohlen, Pi 4 mit 4 GB geht für zwei Decks) |
+| **B: Laptop legt auf, Koffer ist die Anlage** | Serato/VirtualDJ mit Tidal-DJ-Abo auf dem Laptop, Controller am Laptop, Master vom Controller in den Live-Eingang des Koffers | Tidal-Katalog, Stems in Serato (ab 3.1.3), alles, was die Programme können. Der Koffer liefert Einmessen, Raum-EQ, Limiter, Multiroom. | Sofort nutzbar, braucht nichts Neues auf dem Pi |
 
-**Stufe 2 – „echtes Auflegen“:** zwei Decks mit Zeitdehnung, Loops, Effekten, Controller (USB-MIDI).
-Dafür gibt es fertige Software, die der Pi 5 mit 8 GB schafft:
+**Tidal-DJ-Abo auf dem Pi:** geht nicht. Die DJ-Schnittstelle von Tidal („DJ Extension“, 9 $/Monat)
+ist nur für lizenzierte Partner-Programme offen (Serato, VirtualDJ, djay, rekordbox, Engine DJ,
+DJUCED, edjing), und keins davon läuft unter Linux auf ARM. Mixxx hat keine Tidal-Anbindung (und wird
+keine bekommen, solange Tidal die Schnittstelle nicht öffnet). Eine Nachbildung über die normale
+Tidal-Schnittstelle wäre ein Verstoß gegen die Nutzungsbedingungen und technisch (DRM, Stream-Keys) nicht
+sauber. Deshalb: Tidal-DJ am Laptop (Weg B), Mixxx auf dem Pi mit eigenen Dateien (Weg A).
 
-| Option | Was | Für Soundpi |
-|---|---|---|
-| A: **Mixxx** auf dem Pi 5 | freies DJ-Programm, läuft auf Raspberry Pi OS (Paket `mixxx`), USB-Controller, 4 Decks, Stems ab 2.5 (Vorverarbeitung nötig) | Soundpi startet Mixxx als Vollbild-Programm („Betriebsart DJ“), Ausgabe über die ALSA-Geräte `music`/`voice` des Koffers, Soundpi bleibt im Hintergrund (Klangprozessor, Einmessen, Lautstärke, Multiroom). Touch-Bedienung von Mixxx ist mäßig, ein Controller ist Pflicht. |
-| B: **Eigener Abspieler in Soundpi** (Stufe 1) | zwei Decks ohne Zeitdehnung, Beat-Übergang, Stems ein/aus | Lässt sich am Touch bedienen, passt zur Oberfläche. Begrenzt (kein Scratchen, kein Sync bei großen Tempounterschieden). |
-| C: **Laptop legt auf, Koffer ist Verstärker/Klang** | DJ-Software auf dem Laptop (Mixxx, rekordbox, Traktor), Audio per USB-Interface oder AirPlay/Snapcast in den Koffer | Sofort nutzbar, keine neue Software auf dem Pi. Der Koffer liefert Einmessen, Raum-EQ, Limiter, Multiroom. |
+Was sich für Weg A noch lohnt: **Stufe 2** – zwei Decks ohne Mixxx direkt in Soundpi (Warteschlange mit
+Beat-Übergang, Stems ein/aus, am Touch bedienbar) für Partys, bei denen niemand „richtig“ auflegt.
+Technisch: eigener Abspieler (GStreamer) mit zwei Decks, Mischung in CamillaDSP (Mixer-Stufe, Fader über
+Websocket).
 
-Empfehlung: **C sofort**, **B als nächste Soundpi-Stufe** (Warteschlange mit Übergang ist auch zuhause
-nützlich), **A** wenn ein Controller gekauft wird. Hardware-Hinweis: Ein USB-Interface mit 4 Ausgängen
-(z. B. UMC404HD aus der Koffer-Stückliste) gibt Master + Vorhören auf dem Kopfhörer – für Auflegen Pflicht.
+Hardware-Hinweis: Mixxx mit zwei Decks und Wellenformen braucht Grafikleistung – Pi 5 mit 8 GB ist die
+richtige Wahl für den Koffer, auf dem Pi 4 die Wellenform-Darstellung auf „Simple“ stellen.
 
 ## 2. Songanalyse und Stems zuhause am PC vorbereiten
 
@@ -79,19 +81,19 @@ Fader je Stem) – „Gesang raus“ auf Knopfdruck, auch im Kindermodus/Karaoke
 
 Was geht, was nicht – ehrlich:
 
-- **Geht:** Tidal-Bibliothek, Playlists, Suche und Abspielen über Music Assistant (bereits eingebaut),
-  Tidal Connect als Direktweg vom Handy. Music Assistant liefert den Strom in Soundpi hinein, dort
-  greifen Klangprozessor und Lautstärke wie bei jeder Quelle.
-- **Geht nicht:** Tidal-Dateien liegen nicht als Datei auf dem Pi (DRM, Lizenz). Keine Stems, kein
-  Beatgrid vom PC, kein Vorhören eines zweiten Titels aus demselben Konto, kein Zeitdehnen. Tidal hat die
-  DJ-Schnittstelle (für Serato/rekordbox) 2024 abgeschaltet; Mixxx unterstützt Tidal nicht.
-- **Rechtlich:** öffentliches Auflegen von Streams verstößt gegen die Tidal-Nutzungsbedingungen; für
-  Veranstaltungen braucht es ohnehin GEMA-Anmeldung, unabhängig von der Quelle.
+- **Geht:** Tidal-Bibliothek, Playlists, Suche und Abspielen über Music Assistant (eingebaut), Tidal Connect
+  als Direktweg vom Handy. Music Assistant liefert den Strom in Soundpi hinein, dort greifen Klangprozessor
+  und Lautstärke wie bei jeder Quelle. Mit dem **DJ-Abo**: Serato/VirtualDJ am Laptop (Weg B oben).
+- **Geht nicht auf dem Pi:** Tidal-Dateien liegen nicht als Datei vor (DRM, Lizenz) – keine Stems vom PC,
+  kein Beatgrid, kein Vorhören eines zweiten Titels aus demselben Konto, kein Zeitdehnen in Mixxx.
+- **Rechtlich:** öffentliches Auflegen braucht GEMA-Anmeldung, unabhängig von der Quelle; das DJ-Abo deckt
+  die Nutzung in den Partner-Programmen ab.
 
-Praktischer Weg: Tidal zum **Entdecken und für die Pausenmusik** (Music Assistant, Warteschlange, Übergang
-aus Abschnitt 1 B), das **Set selbst aus eigenen Dateien** (gekauft, z. B. Bandcamp/Beatport, als FLAC) mit
-Stems vom PC. Music Assistant kann eine Tidal-Playlist mit der eigenen Bibliothek abgleichen („welche
-Titel habe ich schon als Datei“) – das wäre eine nützliche Anzeige in der Streaming-Ansicht.
+Praktischer Weg: Tidal zum **Entdecken und für die Pausenmusik** (Music Assistant, Warteschlange), das
+**Set in Mixxx aus eigenen Dateien** (gekauft, z. B. Bandcamp/Beatport, als FLAC) mit Stems vom PC, oder
+das Set komplett am Laptop mit Tidal-DJ. Music Assistant kann eine Tidal-Playlist mit der eigenen Bibliothek
+abgleichen („welche Titel habe ich schon als Datei“) – das wäre eine nützliche Anzeige in der
+Streaming-Ansicht.
 
 Optionen: **A** nur Streaming + Warteschlange (keine Änderung nötig), **B** Abgleich Tidal-Playlist ↔
 Bibliothek am Display, **C** Einkaufsliste exportieren (fehlende Titel als Textdatei fürs Kaufen am PC).
@@ -121,7 +123,7 @@ Ankündigungs-Texte („Gleich: …“) von der Touch-Oberfläche aus; (5) Kinde
 2. Sidecar-Format + PC-Skript `scripts/pc/analyse.py` (BPM, Tonart, Lautheit, Wellenform; Stems optional).
 3. Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Beat-Übergang (Stufe 1 B).
 4. Stems abspielen (vier Spuren über CamillaDSP-Mixer, Fader am Touch).
-5. Betriebsart `dj`: Mixxx auf dem Pi 5 starten, Soundpi bleibt Klang/Verstärker im Hintergrund.
+5. ~~Betriebsart `dj`: Mixxx auf dem Pi 5 starten~~ – umgesetzt als Baustein `--dj` (System → DJ-Modus).
 6. Tidal-Abgleich und Einkaufsliste.
 
 Was vorher auf echter Hardware geklärt sein muss: CamillaDSP-Kette läuft (bisher nur statisch geprüft),

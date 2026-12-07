@@ -513,3 +513,12 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
 .ma-kv { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .ma-kv b { color: var(--text); }
+
+/* DJ-Modus (System): Schritte Controller/Audio/Mapping/Mixxx */
+.dj-steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 8px 0; }
+.dj-steps > div { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); font-size: 14px; line-height: 1.3; }
+.dj-steps > div > i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 13px; background: var(--line); color: var(--muted); }
+.dj-steps > div.ok > i { background: var(--accent); color: var(--accent-ink); }
+.dj-steps > div.bad > i { background: rgba(251, 191, 36, .25); color: var(--warn); }
+.dj-steps > div b { display: block; }
+.dj-steps > div small { color: var(--muted); }

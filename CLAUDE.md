@@ -131,7 +131,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   -tidal-connect/-update*.service, dropins/, tmpfiles, sudoers
 ├── scripts/               # kiosk.sh, mixer-setup.sh, audio-test.sh, status.sh, spotify-event.sh,
 │                          #   ma-setup.py/.sh, ma-native.sh (MA ohne Docker), mode.sh (Betriebsart),
-│                          #   auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh
+│                          #   auto-update.sh, wifi.sh, usb-music.sh, ignition-check.sh, dj.sh (Mixxx)
 ├── docs/                  # Baupläne: hardware, koffer, einmessen, multiroom, auto (13 Kapitel)
 ├── satellite/esp32/       # ESP32-Satellit: Firmware einrichten, Pin-Merkzettel
 └── tests/                 # pytest (Demo-Modus, nachgebaute Dienste: CamillaDSP, BlueZ, Snapserver)
@@ -218,6 +218,17 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `.fullsheet` liegt unter `.overlay` (z-index 15 < 20), damit Bestätigungsdialoge darüber erscheinen; kein
   `<main>` darin (globale `main`-Grid-Regel). `.dialog` ist scrollbar (`max-height: calc(100vh - 40px)`).
   „Verbindung abgelehnt“ auf :8095 = Dienst läuft nicht.
+- **DJ-Modus** (`soundpi/dj.py`, `scripts/dj.sh`, Baustein `--dj`, Paket `mixxx`: Trixie 2.5, Bookworm 2.3):
+  `dj.sh status|setup|start|stop` (sudoers `SOUNDPI_DJ`) erkennt den USB-Controller über `/sys/bus/usb/devices`
+  (Hersteller-IDs 15e4 inMusic/Numark, 2b73 Pioneer DJ, 06f8 Hercules, 17cc NI, 09e8 Akai oder Name), die
+  ALSA-Karte des Controllers (`/proc/asound/cards`), den Mixxx-Gerätenamen (`/proc/asound/seq/clients`,
+  „Client: Port“ wie PortMidi) und das mitgelieferte Mapping (`/usr/share/mixxx/controllers/Numark Mixtrack
+  Platinum[ FX].midi.xml`). `setup` ergänzt nur fehlende Einträge in `~/.mixxx/mixxx.cfg` (`[Playlist]
+  Directory`, `[Library] KeyNotation Lancelot`, `[Controller] <Name> 1`, `[ControllerPreset] <Name> <Mapping>`)
+  und schreibt `soundconfig.xml` einmalig (ALSA, Master `hw:<Karte>,0` Kanal 0/1 + Vorhören 2/3, sonst
+  `music`). `start` = `mixxx -f` in der Desktop-Sitzung (runuser + Wayland-Umgebung wie service.sh), Soundpi
+  pausiert vorher. API `GET/POST /api/dj` (`start|stop|setup`), `state.dj`, Karte System → DJ-Modus.
+  Streaming-Dienste gehen in Mixxx nicht; Tidal-DJ-Abo nur mit Serato/VirtualDJ am Laptop (docs/dj).
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -337,6 +348,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Live-Installationsfortschritt, Protokolle, scrollbar), Dialoge scrollbar; Fahrplan `docs/dj/` (mobiles
       DJ-Setup, Stems/Analyse am PC als Sidecar-Dateien, Tidal-Grenzen, Beamer-Modul `/screen`) (2026-12-07;
       pytest, drei Zustände im Browser 1024×600 geprüft)
+- [x] DJ-Modus: Baustein `--dj` (Mixxx), `scripts/dj.sh` (Controller/Karte/Mapping erkennen, Mixxx-Einstellungen,
+      Vollbild-Start), `/api/dj`, Karte System → DJ-Modus (2026-12-07; pytest mit Attrappen für USB/ALSA/Sequencer,
+      Demo im Browser). Offen auf echter Hardware: Gerätename von PortMidi, Mapping-Zuordnung, Latenz, Pi 4 vs. 5
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

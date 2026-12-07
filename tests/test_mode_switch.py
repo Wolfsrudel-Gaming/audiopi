@@ -33,7 +33,7 @@ def test_demo_modules_and_full_upgrade(client):
     async def go():
         info = (await (await c.get("/api/system")).json())["install"]
         assert info["full"] is False and info["tidal"] is False and info["switchable"] is True
-        assert info["modules"] == ["voice", "streaming", "tidal", "bluetooth"]
+        assert info["modules"] == ["voice", "streaming", "tidal", "bluetooth", "dj"]
         # einen Baustein dazuschalten, ohne die Betriebsart anzufassen
         r = await c.post("/api/system/mode", json={"tidal": True})
         assert r.status == 200

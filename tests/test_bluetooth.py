@@ -30,10 +30,26 @@ class Adapter(ServiceInterface):
         self.p = {"Powered": False, "Alias": "x", "Discoverable": False, "Pairable": False,
                   "DiscoverableTimeout": 180, "PairableTimeout": 0}
         self.removed = []
+        self.scan = []          # Protokoll: "filter:bredr", "start", "stop"
+        self.scan_fail = False  # StartDiscovery schlägt fehl (z. B. Adapter kann nicht suchen)
 
     @method()
     def RemoveDevice(self, device: "o"):  # noqa: N802,F821
         self.removed.append(device)
+
+    @method()
+    def SetDiscoveryFilter(self, props: "a{sv}"):  # noqa: N802,F821
+        self.scan.append("filter:" + str(props.get("Transport").value if "Transport" in props else "?"))
+
+    @method()
+    def StartDiscovery(self):  # noqa: N802
+        if self.scan_fail:
+            raise DBusError("org.bluez.Error.NotReady", "Resource Not Ready")
+        self.scan.append("start")
+
+    @method()
+    def StopDiscovery(self):  # noqa: N802
+        self.scan.append("stop")
 
     @dbus_property()
     def Powered(self) -> "b": return self.p["Powered"]  # noqa: E704,N802,F821
@@ -80,10 +96,22 @@ class Device(ServiceInterface):
     def Trusted(self) -> "b": return self.p["Trusted"]  # noqa: E704,N802,F821
     @Trusted.setter
     def Trusted(self, v: "b"): self.p["Trusted"] = v  # noqa: E704,N802,F821,F811
+    @dbus_property(access=PropertyAccess.READ)
+    def UUIDs(self) -> "as": return self.p.get("UUIDs", [])  # noqa: E704,N802,F821
+    @dbus_property(access=PropertyAccess.READ)
+    def Class(self) -> "u": return self.p.get("Class", 0)  # noqa: E704,N802,F821
+    @dbus_property(access=PropertyAccess.READ)
+    def RSSI(self) -> "n": return self.p.get("RSSI", 0)  # noqa: E704,N802,F821
 
     @method()
     def Disconnect(self):  # noqa: N802
         self.disconnected = True
+
+    @method()
+    def Pair(self):  # noqa: N802
+        self.calls.append("pair:" + self.path)
+        self.p["Paired"] = True
+        self.emit_properties_changed({"Paired": True})
 
     @method()
     def Connect(self):  # noqa: N802
@@ -148,25 +176,24 @@ class AgentManager(ServiceInterface):
 
 
 class ObjectManager(ServiceInterface):
+    """Nur ein Platzhalter: dbus-fast beantwortet GetManagedObjects selbst (aus den deklarierten
+    Eigenschaften aller exportierten Objekte) und sendet InterfacesAdded/-Removed bei export/unexport."""
+
     def __init__(self, objs):
         super().__init__("org.freedesktop.DBus.ObjectManager")
         self.objs = objs
+        self.bus = None
 
-    @method()
-    def GetManagedObjects(self) -> "a{oa{sa{sv}}}":  # noqa: N802,F821
-        out = {}
-        for path, ifaces in self.objs.items():
-            out[path] = {}
-            for iface in ifaces:
-                props = {}
-                for name in iface.p if hasattr(iface, "p") else []:
-                    v = iface.p[name]
-                    props[name] = Variant("b" if isinstance(v, bool) else "u" if isinstance(v, int) else "s", v)
-                if isinstance(iface, Player):
-                    props = {"Status": Variant("s", iface.status), "Device": Variant("o", iface.device),
-                             "Track": Variant("a{sv}", iface.Track), "Position": Variant("u", 30000)}
-                out[path][iface.name] = props
-        return out
+    def add(self, path, ifaces):
+        """Objekt nachträglich anmelden (z. B. USB-Stick eingesteckt) -> InterfacesAdded."""
+        self.objs[path] = ifaces
+        for iface in ifaces:
+            self.bus.export(path, iface)
+
+    def remove(self, path):
+        """Objekt abmelden (z. B. USB-Stick gezogen) -> InterfacesRemoved."""
+        for iface in self.objs.pop(path):
+            self.bus.unexport(path, iface)
 
 
 @pytest.fixture
@@ -249,12 +276,17 @@ def test_bluetooth_source(dbus_address, monkeypatch, tmp_path):
 
 # -- Von selbst verbinden (bluetooth.autoconnect / autoplay) ---------------------------------
 
-async def fake_bluez(address, devices, players=()):
-    """Nachgebautes BlueZ mit mehreren Geräten; players = [(pfad, Player)]."""
+LAST_OM: list = []   # ObjectManager des zuletzt gebauten Fake-BlueZ (für InterfacesAdded/-Removed)
+
+
+async def fake_bluez(address, devices, players=(), adapters=None):
+    """Nachgebautes BlueZ mit mehreren Geräten; players = [(pfad, Player)], adapters = {pfad: Adapter}."""
     bus = await MessageBus(bus_address=address).connect()
-    adapter = Adapter()
-    objs = {"/org/bluez/hci0": [adapter]}
-    bus.export("/org/bluez/hci0", adapter)
+    adapters = adapters if adapters is not None else {"/org/bluez/hci0": Adapter()}
+    objs = {}
+    for path, adapter in adapters.items():
+        bus.export(path, adapter)
+        objs[path] = [adapter]
     bus.export("/org/bluez", AgentManager())
     for dev in devices:
         bus.export(dev.path, dev)
@@ -262,8 +294,11 @@ async def fake_bluez(address, devices, players=()):
     for path, player in players:
         bus.export(path, player)
         objs[path] = [player]
-    bus.export("/", ObjectManager(objs))
+    om = ObjectManager(objs)
+    om.bus = bus
+    bus.export("/", om)
     await bus.request_name("org.bluez")
+    LAST_OM[:] = [om]
     return bus
 
 
@@ -427,6 +462,142 @@ def test_autoconnect_already_connected_no_autoplay(dbus_address, monkeypatch, tm
         src = await start_source(tmp_path, autoplay=True)
         await asyncio.sleep(0.9)
         assert calls == [] and player.calls == [] and src.status == "pause"
+        bus.disconnect()
+        src.bus.disconnect()
+
+    asyncio.run(go())
+
+
+# -- Mehrere Adapter (internes Bluetooth + USB-Stick) --------------------------------------------
+
+HCI0, HCI1, HCI2 = "/org/bluez/hci0", "/org/bluez/hci1", "/org/bluez/hci2"
+UUID_SINK = "0000110b-0000-1000-8000-00805f9b34fb"
+UUID_SOURCE = "0000110a-0000-1000-8000-00805f9b34fb"
+JBL = "dev_F0_F1_F2_F3_F4_F5"
+PHONE = "dev_AA_BB_CC_DD_EE_FF"
+
+
+def test_two_adapters(dbus_address, monkeypatch, tmp_path):
+    """Zwei Funkmodule: beide an, sichtbar nur hci0, Suche auf beiden, Kopfhörer über den Stick."""
+    monkeypatch.setenv("SOUNDPI_DBUS_ADDRESS", dbus_address)
+
+    async def go():
+        calls = []
+        a0, a1 = Adapter(), Adapter()
+        # Kopfhörer (AudioSink) und Handy (AudioSource) werden auf beiden Adaptern gefunden, ungekoppelt
+        jbl0 = Device(f"{HCI0}/{JBL}", calls, Alias="JBL Tune 510BT", Connected=False, UUIDs=[UUID_SINK],
+                      Class=0x240404, RSSI=-40)
+        jbl1 = Device(f"{HCI1}/{JBL}", calls, Alias="JBL Tune 510BT", Connected=False, UUIDs=[UUID_SINK],
+                      Class=0x240404, RSSI=-60)
+        ph0 = Device(f"{HCI0}/{PHONE}", calls, Alias="Pixel 8", Connected=False, UUIDs=[UUID_SOURCE], RSSI=-70)
+        ph1 = Device(f"{HCI1}/{PHONE}", calls, Alias="Pixel 8", Connected=False, UUIDs=[UUID_SOURCE], RSSI=-50)
+        bus = await fake_bluez(dbus_address, [jbl0, jbl1, ph0, ph1], adapters={HCI0: a0, HCI1: a1})
+        src = await start_source(tmp_path, autoconnect=False)
+
+        # beide eingeschaltet und benannt, keiner sichtbar
+        assert src.adapters == [HCI0, HCI1] and src.adapter == HCI0
+        assert a0.p["Powered"] and a1.p["Powered"]
+        assert a0.p["Alias"] == a1.p["Alias"] == "Soundpi"
+        assert not a0.p["Discoverable"] and not a1.p["Discoverable"]
+        info = src.info()
+        assert [(a["id"], a["main"], a["powered"], a["name"]) for a in info["adapters"]] == \
+            [("hci0", True, True, "Soundpi"), ("hci1", False, True, "Soundpi")]
+
+        # Kopplungsmodus fürs Handy: nur der Hauptadapter wird sichtbar/koppelbar
+        await src.set_pairing(True)
+        assert a0.p["Discoverable"] and a0.p["Pairable"]
+        assert not a1.p["Discoverable"] and not a1.p["Pairable"]
+        await src.set_pairing(False)
+        assert not a0.p["Discoverable"]
+
+        # Suche läuft auf beiden Adaptern (Filter bredr), auch wenn einer nicht kann
+        a1.scan_fail = True
+        src.start_scan(3)
+        assert await until(lambda: src.info()["scanning"])
+        assert a0.scan == ["filter:bredr", "start"] and a1.scan == ["filter:bredr"]
+        found = {d["name"]: d for d in src.info()["found"]}
+        # jedes Gerät nur einmal; Kopfhörer über den Nebenadapter (trotz schwächerem Signal),
+        # Handy über den Hauptadapter
+        assert len(src.info()["found"]) == 2
+        assert found["JBL Tune 510BT"]["adapter"] == "hci1" and found["JBL Tune 510BT"]["path"] == jbl1.path
+        assert found["JBL Tune 510BT"]["kind"] == "speaker"
+        assert found["Pixel 8"]["adapter"] == "hci0" and found["Pixel 8"]["path"] == ph0.path
+        src._scan_task.cancel()
+        await asyncio.sleep(0.2)
+        assert a0.scan == ["filter:bredr", "start", "stop"] and a1.scan == ["filter:bredr"]
+        a1.scan_fail = False
+
+        # Koppeln geht an den Gerätepfad auf dem Stick; der Adapter steckt im Pfad
+        await src.pair(jbl1.path)
+        assert calls == ["pair:" + jbl1.path, jbl1.path] and jbl1.p["Trusted"] and jbl1.p["Connected"]
+        devs = {d["path"]: d for d in src.info()["devices"]}
+        assert devs[jbl1.path]["adapter"] == "hci1" and devs[jbl1.path]["kind"] == "speaker"
+        assert jbl0.path not in devs                 # die ungekoppelte Kopie auf hci0 ist kein "Gerät"
+        # Kopfhörer sind keine Quelle: kein Titel, Status bleibt "stop"
+        assert src.status == "stop"
+
+        # Entfernen: RemoveDevice beim richtigen Adapter
+        await src.forget(jbl1.path)
+        assert a1.removed == [jbl1.path] and a0.removed == []
+
+        # Noch ein Stick eingesteckt: wird eingeschaltet und aufgenommen
+        a2 = Adapter()
+        LAST_OM[0].add(HCI2, [a2])
+        assert await until(lambda: src.adapters == [HCI0, HCI1, HCI2] and a2.p["Powered"])
+        assert a2.p["Alias"] == "Soundpi" and not a2.p["Discoverable"] and src.adapter == HCI0
+        assert [a["id"] for a in src.info()["adapters"]] == ["hci0", "hci1", "hci2"]
+
+        # Hauptadapter weg: der nächste übernimmt
+        LAST_OM[0].remove(HCI0)
+        assert await until(lambda: src.adapters == [HCI1, HCI2])
+        assert src.adapter == HCI1 and src.info()["adapters"][0]["main"]
+        LAST_OM[0].remove(HCI1)
+        assert await until(lambda: src.adapter == HCI2)
+        bus.disconnect()
+        src.bus.disconnect()
+
+    asyncio.run(go())
+
+
+def test_main_adapter_from_config_and_single_adapter_found(dbus_address, monkeypatch, tmp_path):
+    """bluetooth.adapter wählt den Hauptadapter; mit einem Adapter bekommt der Kopfhörer eben den."""
+    monkeypatch.setenv("SOUNDPI_DBUS_ADDRESS", dbus_address)
+
+    async def go():
+        a0, a1 = Adapter(), Adapter()
+        jbl0 = Device(f"{HCI0}/{JBL}", [], Alias="JBL Tune", Connected=False, UUIDs=[UUID_SINK], RSSI=-40)
+        bus = await fake_bluez(dbus_address, [jbl0], adapters={HCI0: a0, HCI1: a1})
+        src = await start_source(tmp_path / "a", autoconnect=False, adapter="hci1")
+        assert src.adapter == HCI1 and [a["main"] for a in src.info()["adapters"]] == [False, True]
+        await src.set_pairing(True)
+        assert a1.p["Discoverable"] and not a0.p["Discoverable"]
+        await src.set_pairing(False)
+        # Gefunden nur auf hci0 (= Nebenadapter): wird so gezeigt
+        src.start_scan(3)
+        assert await until(lambda: src.info()["found"])
+        assert src.info()["found"][0]["adapter"] == "hci0"
+        src._scan_task.cancel()
+        await asyncio.sleep(0.1)   # StopDiscovery noch über den offenen Bus
+        src.bus.disconnect()
+
+        # Unbekannter Wunsch-Adapter -> Rückfall auf hci0
+        src = await start_source(tmp_path / "b", autoconnect=False, adapter="hci7")
+        assert src.adapter == HCI0
+        src.bus.disconnect()
+        bus.disconnect()
+
+        # Nur ein Adapter: Kopfhörer über diesen, Eintrag trägt trotzdem den Adapter
+        a0 = Adapter()
+        jbl0 = Device(f"{HCI0}/{JBL}", [], Alias="JBL Tune", Connected=False, UUIDs=[UUID_SINK], RSSI=-40)
+        bus = await fake_bluez(dbus_address, [jbl0], adapters={HCI0: a0})
+        src = await start_source(tmp_path / "c", autoconnect=False)
+        assert len(src.info()["adapters"]) == 1
+        src.start_scan(3)
+        assert await until(lambda: src.info()["found"])
+        assert src.info()["found"] == [{"path": jbl0.path, "name": "JBL Tune", "kind": "speaker",
+                                       "rssi": -40, "adapter": "hci0"}]
+        src._scan_task.cancel()
+        await asyncio.sleep(0.1)
         bus.disconnect()
         src.bus.disconnect()
 

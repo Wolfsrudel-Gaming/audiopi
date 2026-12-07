@@ -8,7 +8,11 @@ Den Ton spielt bluez-alsa (bluealsa-aplay -> ALSA "music"). Diese Quelle
 - ruft nach dem Start die bekannten Handys von selbst an (bluetooth.autoconnect): BlueZ verbindet
   nach einem Kaltstart nichts von allein, und im Auto startet der Pi bei jeder Fahrt kalt,
 - sucht Bluetooth-Lautsprecher/Kopfhörer im Kopplungsmodus und koppelt sie von hier aus (scan/pair);
-  den Ton dorthin schickt dann btout.py (bluealsa -p a2dp-source).
+  den Ton dorthin schickt dann btout.py (bluealsa -p a2dp-source),
+- bedient mehrere Adapter (internes Pi-Bluetooth hci0 + USB-Stick hci1): alle werden eingeschaltet,
+  sichtbar/koppelbar fürs Handy ist nur der Hauptadapter (bluetooth.adapter, leer = hci0), die Suche
+  nach Lautsprechern läuft auf allen, und für Lautsprecher/Kopfhörer wird ein Nebenadapter bevorzugt,
+  damit Handy und Kopfhörer auf getrennten Funkmodulen laufen. bluez-alsa bedient ohne -i alle Adapter.
 
 Hinweis: bewusst ohne `from __future__ import annotations` – dbus-fast liest die
 D-Bus-Signaturen aus den Typ-Annotationen der Agent-Methoden.
@@ -130,7 +134,10 @@ class BluetoothSource(Source):
         self.pair_timeout = int(b.get("pair_timeout", 120))
         self.bus = None
         self.objects: dict[str, dict[str, dict]] = {}
+        # Alle Adapter-Pfade (/org/bluez/hciX, sortiert) und der Hauptadapter für Handy-Kopplung/Sichtbarkeit
+        self.adapters: list[str] = []
         self.adapter: str | None = None
+        self.adapter_pref = str(b.get("adapter") or "").strip()
         self.pairing_until = 0.0
         self.status_text = "nicht verfügbar"
         self._player_path: str | None = None
@@ -187,13 +194,15 @@ class BluetoothSource(Source):
                 reply = await self._call(BLUEZ, "/", "org.freedesktop.DBus.ObjectManager",
                                          "GetManagedObjects")
                 self.objects = {path: _unwrap(ifaces) for path, ifaces in reply.body[0].items()}
-                self.adapter = next((p for p, i in self.objects.items() if "org.bluez.Adapter1" in i), None)
+                self.adapters = sorted(p for p, i in self.objects.items() if "org.bluez.Adapter1" in i)
+                self.adapter = self._pick_main()
                 if not self.adapter:
                     raise RuntimeError("kein Bluetooth-Adapter")
                 await self._setup_adapter()
                 self.update(connected=True)
                 self.status_text = "bereit"
-                log.info("Bluetooth bereit (%s)", self.adapter)
+                log.info("Bluetooth bereit (Hauptadapter %s, alle: %s)", self.adapter,
+                         ", ".join(self._adapter_id(a) for a in self.adapters))
                 self._refresh()
                 if self.autoconnect:
                     self._auto_task = asyncio.create_task(self._autoconnect_loop())
@@ -218,14 +227,70 @@ class BluetoothSource(Source):
         await self._call(BLUEZ, path, "org.freedesktop.DBus.Properties", "Set", "ssv",
                          [iface, prop, Variant(sig, value)])
 
-    async def _setup_adapter(self) -> None:
+    # -- Adapter ------------------------------------------------------------------------
+
+    @staticmethod
+    def _adapter_id(path: str) -> str:
+        """'/org/bluez/hci1' -> 'hci1'."""
+        return path.rsplit("/", 1)[-1]
+
+    def _adapter_of(self, path: str) -> str:
+        """Adapter eines Geräts aus dem Objektpfad ('/org/bluez/hciX/dev_…' -> '/org/bluez/hciX')."""
+        if "/dev_" in path:
+            return path.rsplit("/dev_", 1)[0]
+        return self.adapter or ""
+
+    def _pick_main(self) -> str | None:
+        """Hauptadapter: bluetooth.adapter (z. B. 'hci1'), sonst hci0, sonst der erste."""
+        if not self.adapters:
+            return None
+        if self.adapter_pref:
+            want = f"/org/bluez/{self.adapter_pref}"
+            if want in self.adapters:
+                return want
+            log.warning("Bluetooth-Adapter %s nicht da – nehme %s", self.adapter_pref,
+                        self._adapter_id(self.adapters[0]))
+        default = "/org/bluez/hci0"
+        return default if default in self.adapters else self.adapters[0]
+
+    async def _power_adapter(self, path: str) -> None:
+        """Adapter einschalten und benennen; sichtbar wird keiner von selbst (set_pairing, nur Hauptadapter)."""
         a = "org.bluez.Adapter1"
         for prop, sig, val in (("Powered", "b", True), ("Alias", "s", self.name),
                                ("Discoverable", "b", False)):
             try:
-                await self._set(self.adapter, a, prop, sig, val)
+                await self._set(path, a, prop, sig, val)
+                self.objects.setdefault(path, {}).setdefault(a, {})[prop] = val
             except RuntimeError as exc:
-                log.warning("Bluetooth %s: %s", prop, exc)
+                log.warning("Bluetooth %s %s: %s", self._adapter_id(path), prop, exc)
+
+    def _adapter_added(self, path: str) -> None:
+        """USB-Stick eingesteckt: einschalten und aufnehmen; ohne Hauptadapter wird er es."""
+        if path in self.adapters:
+            return
+        self.adapters = sorted(self.adapters + [path])
+        if not self.adapter:
+            self.adapter = self._pick_main()
+        log.info("Bluetooth-Adapter %s dazugekommen", self._adapter_id(path))
+        if self.bus:
+            asyncio.create_task(self._power_adapter(path))
+
+    def _adapter_removed(self, path: str) -> None:
+        if path not in self.adapters:
+            return
+        self.adapters.remove(path)
+        self.objects.pop(path, None)
+        log.info("Bluetooth-Adapter %s entfernt", self._adapter_id(path))
+        if path == self.adapter:
+            self.adapter = self._pick_main()
+            if self.adapter:
+                log.info("Hauptadapter ist jetzt %s", self._adapter_id(self.adapter))
+                if self.pairing_active:   # Sichtbarkeit auf den Nachfolger übertragen
+                    asyncio.create_task(self._set_visible(self.adapter, True))
+
+    async def _setup_adapter(self) -> None:
+        for path in self.adapters:
+            await self._power_adapter(path)
         try:
             self.bus.export(AGENT_PATH, _Agent(self))
             await self._call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", "os",
@@ -249,11 +314,16 @@ class BluetoothSource(Source):
                 asyncio.create_task(self._trust(msg.path))
         elif msg.member == "InterfacesAdded":
             path, ifaces = msg.body
-            self.objects.setdefault(path, {}).update(_unwrap(ifaces))
+            ifaces = _unwrap(ifaces)
+            self.objects.setdefault(path, {}).update(ifaces)
+            if "org.bluez.Adapter1" in ifaces:
+                self._adapter_added(path)
         elif msg.member == "InterfacesRemoved":
             path, names = msg.body
             for n in names:
                 self.objects.get(path, {}).pop(n, None)
+            if "org.bluez.Adapter1" in names:
+                self._adapter_removed(path)
         else:
             return
         self._refresh()
@@ -439,22 +509,41 @@ class BluetoothSource(Source):
 
     def found(self) -> list[dict]:
         """Bei der Suche gefundene, noch nicht gekoppelte Geräte mit Namen (stärkstes Signal zuerst)."""
-        out = []
+        best: dict[str, dict] = {}
         for p, d in self._devices():
             name = d.get("Alias") or d.get("Name")
             if d.get("Paired") or not name:
                 continue
-            out.append({"path": p, "name": str(name), "kind": self._kind(d), "rssi": d.get("RSSI")})
+            kind = self._kind(d)
+            entry = {"path": p, "name": str(name), "kind": kind, "rssi": d.get("RSSI"),
+                     "adapter": self._adapter_id(self._adapter_of(p))}
+            # Dasselbe Gerät auf mehreren Adaptern gefunden: einmal zeigen. Lautsprecher/Kopfhörer
+            # über einen Nebenadapter (nicht den des Handys), alles andere über den Hauptadapter.
+            on_main = self._adapter_of(p) == self.adapter
+            rank = ((on_main if kind == "speaker" else not on_main),
+                    -(entry["rssi"] if isinstance(entry["rssi"], int) else -999))
+            address = self._address(p, d)
+            if address not in best or rank < best[address][0]:
+                best[address] = (rank, entry)
+        out = [e for _, e in best.values()]
         out.sort(key=lambda x: -(x["rssi"] if isinstance(x["rssi"], int) else -999))
         return out
 
     def info(self) -> dict:
         devices = [{"path": p, "name": d.get("Alias") or d.get("Name") or d.get("Address", "?"),
                     "connected": bool(d.get("Connected")), "paired": bool(d.get("Paired")),
-                    "kind": self._kind(d), "address": self._address(p, d)}
+                    "kind": self._kind(d), "address": self._address(p, d),
+                    "adapter": self._adapter_id(self._adapter_of(p))}
                    for p, d in self._devices() if d.get("Paired") or d.get("Connected")]
+        adapters = []
+        for path in self.adapters:
+            a = self.objects.get(path, {}).get("org.bluez.Adapter1", {})
+            adapters.append({"id": self._adapter_id(path), "path": path, "main": path == self.adapter,
+                             "powered": bool(a.get("Powered")),
+                             "name": str(a.get("Alias") or a.get("Name") or self._adapter_id(path))})
         scanning = time.time() < self.scanning_until
         return {"available": bool(self.connected), "status": self.status_text, "name": self.name,
+                "adapters": adapters,
                 "pairing": self.pairing_active,
                 "pairing_left": max(0, int(self.pairing_until - time.time())),
                 "devices": devices,
@@ -467,43 +556,56 @@ class BluetoothSource(Source):
 
     def start_scan(self, seconds: int = SCAN_SECONDS) -> None:
         """Suche nach Geräten im Kopplungsmodus starten (läuft im Hintergrund, Ergebnis in info()["found"])."""
-        if not self.adapter:
+        if not self.adapters:
             raise ConnectionError("Bluetooth nicht verfügbar")
         if self._scan_task and not self._scan_task.done():
             return
         self._scan_task = asyncio.create_task(self._scan(max(3, min(60, int(seconds)))))
 
-    async def _scan(self, seconds: int) -> None:
+    async def _start_discovery(self, adapter: str) -> bool:
         a = "org.bluez.Adapter1"
         try:
             # nur klassisches Bluetooth (Lautsprecher, Kopfhörer, Handys) – kein BLE-Rauschen
-            await self._call(BLUEZ, self.adapter, a, "SetDiscoveryFilter", "a{sv}",
+            await self._call(BLUEZ, adapter, a, "SetDiscoveryFilter", "a{sv}",
                              [{"Transport": Variant("s", "bredr")}])
         except RuntimeError as exc:
-            log.debug("SetDiscoveryFilter: %s", exc)
+            log.debug("SetDiscoveryFilter %s: %s", self._adapter_id(adapter), exc)
         try:
-            await self._call(BLUEZ, self.adapter, a, "StartDiscovery")
+            await self._call(BLUEZ, adapter, a, "StartDiscovery")
         except RuntimeError as exc:
             if "InProgress" not in str(exc):
-                log.warning("Bluetooth-Suche: %s", exc)
-                self.status_text = f"Suche nicht möglich: {exc}"
-                self.on_info_change()
-                return
+                log.warning("Bluetooth-Suche auf %s: %s", self._adapter_id(adapter), exc)
+                return False
+        return True
+
+    async def _scan(self, seconds: int) -> None:
+        # Auf allen Adaptern suchen – ein Fehler je Adapter wird nur protokolliert
+        adapters = list(self.adapters)
+        results = await asyncio.gather(*(self._start_discovery(a) for a in adapters))
+        started = [a for a, ok in zip(adapters, results) if ok]
+        if not started:
+            self.status_text = "Suche nicht möglich (kein Adapter sucht)"
+            self.on_info_change()
+            return
         self.scanning_until = time.time() + seconds
         self.on_info_change()
         try:
             await asyncio.sleep(seconds)
         finally:
             self.scanning_until = 0.0001   # 0 = nie gesucht; sonst bleibt die Fundliste sichtbar
-            try:
-                await self._call(BLUEZ, self.adapter, a, "StopDiscovery")
-            except RuntimeError as exc:
-                log.debug("StopDiscovery: %s", exc)
+            for adapter in started:
+                try:
+                    await self._call(BLUEZ, adapter, "org.bluez.Adapter1", "StopDiscovery")
+                except RuntimeError as exc:
+                    log.debug("StopDiscovery %s: %s", self._adapter_id(adapter), exc)
             self.on_info_change()
 
     async def pair(self, path: str) -> None:
-        """Gefundenes Gerät koppeln, als vertraut speichern und verbinden (z. B. Lautsprecher)."""
-        if not self.adapter:
+        """Gefundenes Gerät koppeln, als vertraut speichern und verbinden (z. B. Lautsprecher).
+
+        Pair/Connect gehen an den Gerätepfad, der Adapter steckt darin (/org/bluez/hciX/dev_…).
+        """
+        if not self.adapters:
             raise ConnectionError("Bluetooth nicht verfügbar")
         dev = self.objects.get(path, {}).get("org.bluez.Device1")
         if dev is None:
@@ -534,22 +636,27 @@ class BluetoothSource(Source):
     # -- Aktionen ------------------------------------------------------------------
 
     async def set_pairing(self, on: bool) -> None:
+        """Kopplungsmodus fürs Handy – sichtbar und koppelbar ist nur der Hauptadapter."""
         if not self.adapter:
             raise ConnectionError("Bluetooth nicht verfügbar")
-        a = "org.bluez.Adapter1"
         if on:
-            await self._set(self.adapter, a, "DiscoverableTimeout", "u", self.pair_timeout)
-            await self._set(self.adapter, a, "PairableTimeout", "u", self.pair_timeout)
-            await self._set(self.adapter, a, "Pairable", "b", True)
-            await self._set(self.adapter, a, "Discoverable", "b", True)
+            await self._set_visible(self.adapter, True)
             self.pairing_until = time.time() + self.pair_timeout
             if self._pair_task:
                 self._pair_task.cancel()
             self._pair_task = asyncio.create_task(self._pairing_end())
         else:
             self.pairing_until = 0.0
-            await self._set(self.adapter, a, "Discoverable", "b", False)
+            await self._set_visible(self.adapter, False)
         self.on_info_change()
+
+    async def _set_visible(self, adapter: str, on: bool) -> None:
+        a = "org.bluez.Adapter1"
+        if on:
+            await self._set(adapter, a, "DiscoverableTimeout", "u", self.pair_timeout)
+            await self._set(adapter, a, "PairableTimeout", "u", self.pair_timeout)
+            await self._set(adapter, a, "Pairable", "b", True)
+        await self._set(adapter, a, "Discoverable", "b", on)
 
     async def _pairing_end(self) -> None:
         await asyncio.sleep(self.pair_timeout)
@@ -583,7 +690,7 @@ class BluetoothSource(Source):
 
     async def forget(self, path: str) -> None:
         dev = self.objects.get(path, {}).get("org.bluez.Device1", {})
-        await self._call(BLUEZ, self.adapter, "org.bluez.Adapter1", "RemoveDevice", "o", [path])
+        await self._call(BLUEZ, self._adapter_of(path), "org.bluez.Adapter1", "RemoveDevice", "o", [path])
         address = self._address(path, dev)
         if address in self.recent:
             self.recent.remove(address)

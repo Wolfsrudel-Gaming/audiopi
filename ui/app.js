@@ -447,11 +447,19 @@ function renderBluetooth() {
   }
   btn.disabled = false; scan.disabled = !!bt.scanning;
   const connected = bt.devices.filter((d) => d.connected);
-  $("#bt-status").textContent = bt.pairing
+  // Mehrere Funkmodule (internes Bluetooth + USB-Stick): Handy über den Hauptadapter, Kopfhörer über den Rest
+  const adapters = bt.adapters || [];
+  const multi = adapters.length >= 2;
+  const adName = (id) => (id === "hci0" ? "intern" : `Stick ${id || "?"}`);
+  const adTag = (id) => (multi && id ? ` · ${adName(id)}` : "");
+  const main = adapters.find((a) => a.main) || adapters[0];
+  const others = adapters.filter((a) => a !== main).map((a) => adName(a.id)).join(", ");
+  const multiHint = multi ? ` – ${adapters.length} Funkmodule: Handy über ${adName(main && main.id)}, Kopfhörer über ${others}.` : "";
+  $("#bt-status").textContent = (bt.pairing
     ? `Sichtbar als „${bt.name}“ – jetzt am Handy unter Bluetooth „${bt.name}“ wählen.`
     : bt.pairing_with ? "Kopplung läuft …"
     : connected.length ? `Verbunden mit ${connected.map((d) => d.name).join(", ")}`
-    : "Bereit. Handy: „Handy koppeln“, dann am Handy wählen. Lautsprecher: in Kopplungsmodus bringen, dann „Lautsprecher suchen“.";
+    : "Bereit. Handy: „Handy koppeln“, dann am Handy wählen. Lautsprecher: in Kopplungsmodus bringen, dann „Lautsprecher suchen“.") + multiHint;
   btn.classList.toggle("pairing", bt.pairing);
   $("span", btn).textContent = bt.pairing ? `Sichtbar (${bt.pairing_left} s) – beenden` : "Handy koppeln";
   $("span", scan).textContent = bt.scanning ? `Suche läuft (${bt.scan_left} s)` : "Lautsprecher suchen";
@@ -460,7 +468,7 @@ function renderBluetooth() {
     const isOut = btOutputFor(d.path);
     const outBtn = d.kind === "speaker" && out && out.available !== false
       ? `<button data-bt="output" data-path="${esc(d.path)}" class="${isOut ? "on" : ""}">${isOut ? "Ausgang aus" : "Als Ausgang"}</button>` : "";
-    return `<li class="${d.connected ? "active" : ""}"><i></i>${esc(d.name)} <small>${BT_KIND[d.kind] || ""}${isOut ? " · spielt Soundpi-Ton" : ""}</small>
+    return `<li class="${d.connected ? "active" : ""}"><i></i>${esc(d.name)} <small>${BT_KIND[d.kind] || ""}${adTag(d.adapter)}${isOut ? " · spielt Soundpi-Ton" : ""}</small>
     <span class="btbtns">${outBtn}${d.connected ? `<button data-bt="disconnect" data-path="${esc(d.path)}">Trennen</button>`
                   : `<button data-bt="connect" data-path="${esc(d.path)}">Verbinden</button><button data-bt="forget" data-path="${esc(d.path)}">Entfernen</button>`}</span></li>`;
   }).join("");
@@ -468,7 +476,7 @@ function renderBluetooth() {
   $("#bt-found-title").classList.toggle("hidden", !found.length && !bt.scanning);
   $("#bt-found-title").textContent = found.length ? "Gefunden – zum Koppeln antippen:" : "Suche … (Lautsprecher muss im Kopplungsmodus sein)";
   $("#bt-found").innerHTML = found.map((d) => `<li class="found" data-bt="pair" data-path="${esc(d.path)}"><i></i>${esc(d.name)}
-    <small>${BT_KIND[d.kind] || ""}${d.rssi != null ? ` · Signal ${d.rssi} dBm` : ""}</small></li>`).join("");
+    <small>${BT_KIND[d.kind] || ""}${adTag(d.adapter)}${d.rssi != null ? ` · Signal ${d.rssi} dBm` : ""}</small></li>`).join("");
   if (!out) $("#bt-out").textContent = "";
   else if (out.available === false) $("#bt-out").textContent = `Bluetooth-Ausgang: ${out.problem || "nicht verfügbar"}`;
   else if (out.mode === "unsupported") $("#bt-out").textContent = `Bluetooth-Ausgang: ${out.problem || "in dieser Betriebsart nicht möglich"}`;
@@ -623,6 +631,68 @@ function initMode() {
   });
 }
 
+/* --- Service / Zugriff (System): SSH, Terminal, Desktop – ohne SSH ans System -------- */
+let svc = null;
+function renderService() {
+  const card = $("#svc-card");
+  if (!svc || !svc.available) { card.classList.toggle("hidden", !svc || !svc.problem); if (svc && svc.problem) $("#svc-info").textContent = svc.problem; return; }
+  card.classList.remove("hidden");
+  const host = netHost ? `${netHost}.local` : (netIp || "<adresse>");
+  $("#svc-ssh").classList.toggle("on", svc.ssh === "on");
+  $("#svc-ssh").setAttribute("aria-checked", svc.ssh === "on");
+  $("#svc-ssh-hint").textContent = svc.ssh === "on" ? `an – ssh ${svc.user || "pi"}@${host}${netIp ? ` (${netIp})` : ""}` : "aus";
+  $("#svc-info").textContent = svc.session === false ? "Keine Desktop-Sitzung gefunden – Terminal und Desktop gehen nur am Display."
+    : svc.kiosk === false ? "Die Vollbild-Oberfläche ist beendet; der Desktop ist am Display zu sehen."
+    : "Oberfläche läuft im Vollbild am Display.";
+  $("#svc-terminal").disabled = svc.session === false || !svc.terminal;
+  $("#svc-desktop").classList.toggle("hidden", svc.kiosk === false);
+  $("#svc-kiosk").classList.toggle("hidden", svc.kiosk !== false);
+}
+async function loadService() {
+  try { svc = await api("/api/system/service"); } catch (e) { svc = null; }
+  renderService();
+}
+async function serviceAction(action, text) {
+  if (text && !(await confirmDialog(text))) return;
+  const r = await api("/api/system/service", { action });
+  toast(r.output || (r.ok ? "Erledigt" : "Fehlgeschlagen"));
+  if (r.service) { svc = r.service; renderService(); }
+}
+function initService() {
+  $("#svc-ssh").onclick = safe(() => serviceAction(svc && svc.ssh === "on" ? "ssh-off" : "ssh-on",
+    svc && svc.ssh === "on" ? "SSH-Zugang ausschalten?" : "SSH-Zugang einschalten? Anmeldung mit dem Benutzer und Passwort des Pi."));
+  $("#svc-terminal").onclick = safe(() => serviceAction("terminal"));
+  $("#svc-desktop").onclick = safe(() => serviceAction("desktop", "Oberfläche beenden und den Desktop zeigen? Zurück geht es über das Symbol „Soundpi“ auf dem Desktop oder vom Handy aus."));
+  $("#svc-kiosk").onclick = safe(() => serviceAction("kiosk"));
+}
+
+/* --- Scrollen mit Maus-artigen Touch-Displays: Ziehen in Listen/Karten scrollt ----------- */
+function initDragScroll() {
+  let el = null, startY = 0, startTop = 0, moved = false, pid = null, suppress = false;
+  const scrollable = (t) => {
+    for (let n = t; n && n !== document.body; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY;
+      if ((o === "auto" || o === "scroll") && n.scrollHeight > n.clientHeight + 2) return n;
+    }
+    return null;
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" || e.button !== 0 || e.target.closest(".slider, input, textarea, #kbd, .osk")) return;
+    el = scrollable(e.target); if (!el) return;
+    startY = e.clientY; startTop = el.scrollTop; moved = false; pid = e.pointerId;
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (!el || e.pointerId !== pid) return;
+    const dy = e.clientY - startY;
+    if (!moved && Math.abs(dy) < 8) return;
+    moved = true; el.scrollTop = startTop - dy;
+  }, true);
+  const end = () => { if (!el) return; const was = moved; el = null; if (was) { suppress = true; setTimeout(() => { suppress = false; }, 80); } };
+  document.addEventListener("pointerup", end, true);
+  document.addEventListener("pointercancel", end, true);
+  document.addEventListener("click", (e) => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 /* --- Fahr-Ansicht (Handbetrieb im Koffer) und Klangseite ------------------------- */
 function renderCarChips(st) {
   const manual = !!(st.car && st.car.manual);
@@ -639,6 +709,8 @@ function initCar() {
 
 /* --- Netz / WLAN (System) --------------------------------------------------------- */
 let netNets = null, netSaved = [], netSel = null, netBusy = false, netProblem = "", netIp = null, netHost = "soundpi";
+let netMsg = "", netHsBusy = false, netQrKey = "";   // letzte Fehlermeldung (bleibt stehen), Hotspot-Umschalten läuft, QR-Stand
+function netHotspot() { return (S && S.network && S.network.hotspot) || null; }
 function netSavedFor(ssid) { return netSaved.find((x) => x.ssid === ssid || x.name === ssid) || null; }
 function netRows() {
   const rows = (netNets || []).map((n) => ({ ...n, saved: n.saved || !!netSavedFor(n.ssid) }));
@@ -664,18 +736,24 @@ async function loadNet(scan) {
 }
 function renderNet() {
   const n = S && S.network;
+  const hs = netHotspot();
+  const hsOn = !!(hs && hs.active);
   const host = netHost;
   let status = netProblem || "";
   if (!status) {
     if (netBusy) status = "Suche Netze …";
     else if (!n) status = "Netzstatus unbekannt";
-    else if (!n.online) status = n.kind ? `Verbunden (${n.kind === "wifi" ? n.ssid || "WLAN" : n.kind}), aber kein Internet` : "Nicht verbunden";
+    else if (hsOn && n.kind === "none") status = `Eigenes WLAN „${hs.ssid}“ aktiv${hs.auto ? " (automatisch, kein Netz gefunden)" : ""}${hs.clients != null ? ` · ${hs.clients} Gerät${hs.clients === 1 ? "" : "e"}` : ""}`;
+    else if (!n.online) status = n.kind && n.kind !== "none" ? `Verbunden (${n.kind === "wifi" ? n.ssid || "WLAN" : n.kind}), aber kein Internet` : "Nicht verbunden";
     else status = n.kind === "wifi" ? `WLAN „${n.ssid}“${n.signal ? ` · ${n.signal} %` : ""}${n.metered ? " · getaktet" : ""}`
       : n.kind === "ethernet" ? "Kabel (LAN)" : `Verbunden (${n.kind})`;
   }
   setTextSafe("#net-status", status);
-  setTextSafe("#net-addr", netIp ? `Adresse ${netIp} · im Browser: http://${host}.local` : "");
-  $("#net-scan").disabled = netBusy;
+  setTextSafe("#net-addr", hsOn ? `Vom Handy im eigenen WLAN: ${hs.url || "http://" + hs.ip}` : netIp ? `Adresse ${netIp} · im Browser: http://${host}.local` : "");
+  const msg = $("#net-msg");
+  if (msg) { msg.textContent = netMsg; msg.classList.toggle("hidden", !netMsg); }
+  $("#net-scan").disabled = netBusy || hsOn;
+  renderHotspot(hs);
   const rows = netRows();
   $("#net-list").innerHTML = rows.length ? rows.map((r) => {
     const x = netSavedFor(r.ssid);
@@ -689,6 +767,67 @@ function renderNet() {
   }).join("") : `<li class="empty">${netBusy ? "Suche …" : netNets ? "Keine Netze gefunden" : "„Netze suchen“ antippen"}</li>`;
 }
 function setTextSafe(sel, t) { const el = $(sel); if (el) el.textContent = t; }
+function renderHotspot(hs) {
+  const tog = $("#net-hs"), box = $("#net-hs-box");
+  if (!tog || !box) return;
+  const on = !!(hs && hs.active);
+  tog.classList.toggle("on", on);
+  tog.disabled = netHsBusy || !hs || !!netProblem;
+  setTextSafe("#net-hs-sub", !hs ? "Nicht verfügbar" : netHsBusy ? "Wird umgeschaltet …"
+    : on ? (hs.auto ? "Automatisch eingeschaltet, weil kein Netz gefunden wurde" : "Läuft – das Heimnetz ist dafür getrennt")
+    : "Für Orte ohne Router: Soundpi spannt selbst ein WLAN auf");
+  box.classList.toggle("hidden", !on);
+  if (!on) return;
+  setTextSafe("#net-hs-ssid", hs.ssid || "");
+  setTextSafe("#net-hs-pw", hs.password || "");
+  setTextSafe("#net-hs-url", hs.url || `http://${hs.ip}`);
+  const warn = $("#net-hs-warn");
+  warn.textContent = hs.reachable === false ? "Die Oberfläche ist nur am Display freigegeben – in /etc/soundpi/config.toml http_host = \"0.0.0.0\" setzen (Installer erneut ausführen)." : "";
+  warn.classList.toggle("hidden", !warn.textContent);
+  const img = $("#net-hs-qr");
+  const key = `${hs.ssid}\u0000${hs.password}`;
+  if (hs.qr === false) { img.classList.add("hidden"); netQrKey = ""; return; }
+  if (key !== netQrKey) {                      // nur neu laden, wenn sich Name/Passwort geändert haben
+    netQrKey = key;
+    img.classList.remove("hidden");
+    img.onerror = () => img.classList.add("hidden");     // 404: kein segno auf dem Pi
+    img.src = `/api/network/hotspot/qr.svg?v=${Date.now()}`;
+  }
+}
+async function hotspotEdit() {
+  const hs = netHotspot() || { ssid: "Soundpi", password: "" };
+  const ask = (opts) => window.osk && window.osk.open ? window.osk.open(opts)
+    : new Promise((resolve) => keyboard(opts.value, resolve));
+  const ssid = await ask({ title: "Name des eigenen WLANs (1–32 Zeichen)", value: hs.ssid || "", layout: "text" });
+  if (ssid === null) return;
+  if (!ssid.trim() || ssid.length > 32) { toast("Der Netzname muss 1 bis 32 Zeichen haben"); return; }
+  const pw = await ask({ title: `Passwort für „${ssid}“ (8–63 Zeichen)`, value: hs.password || "", layout: "text" });
+  if (pw === null) return;
+  if (pw.length < 8 || pw.length > 63) { toast("Das Passwort muss 8 bis 63 Zeichen haben"); return; }
+  const r = await api("/api/network/hotspot", { ssid, password: pw });
+  netMsg = r.ok === false ? r.message || "Ändern fehlgeschlagen" : "";
+  toast(r.message || (r.ok ? "Gespeichert" : "Ändern fehlgeschlagen"));
+  if (r.hotspot && S && S.network) { S.network.hotspot = r.hotspot; }
+  renderNet();
+}
+async function hotspotToggle() {
+  const hs = netHotspot();
+  if (!hs || netHsBusy) return;
+  const on = !hs.active;
+  const text = on ? `Eigenes WLAN „${hs.ssid}“ einschalten? Die Verbindung zum Heimnetz wird dafür getrennt.`
+    : "Eigenes WLAN ausschalten? Soundpi verbindet sich wieder mit bekannten Netzen.";
+  if (!(await confirmDialog(text))) return;
+  netHsBusy = true; netMsg = ""; renderNet();
+  try {
+    const r = await api("/api/network/hotspot", { on });
+    netMsg = r.ok === false ? r.message || "Umschalten fehlgeschlagen" : "";
+    toast(r.message || (r.ok ? "OK" : "Umschalten fehlgeschlagen"));
+    if (r.hotspot && S && S.network) { S.network.hotspot = r.hotspot; }
+  } catch (e) { netMsg = e.message || "Umschalten fehlgeschlagen"; toast(netMsg); }
+  netHsBusy = false;
+  renderNet();
+  setTimeout(loadSystem, 3000);
+}
 function infoDialog(html) { $("#info-body").innerHTML = html; $("#info").classList.remove("hidden"); }
 async function netAction(action, ssid) {
   const row = netRows().find((r) => r.ssid === ssid);
@@ -703,21 +842,29 @@ async function netAction(action, ssid) {
       body.password = pw;
     }
     toast(`Verbinde mit ${row.ssid} …`);
-    const r = await api("/api/network/connect", body);
+    netMsg = ""; renderNet();
+    let r;
+    try { r = await api("/api/network/connect", body); } catch (e) { r = { ok: false, message: e.message }; }
+    // Der Toast verschwindet nach 2,6 s – die Fehlermeldung bleibt in der Karte stehen (#net-msg)
+    netMsg = r.ok ? "" : `„${row.ssid}“: ${r.message || "Verbinden fehlgeschlagen"}`;
     toast(r.message || (r.ok ? "Verbunden" : "Verbinden fehlgeschlagen"));
     setTimeout(loadSystem, 3000);
   } else if (action === "metered" && x) {
     const r = await api("/api/network/metered", { name: x.name, metered: !x.metered });
-    if (r.ok === false) toast(r.message || "Ändern fehlgeschlagen");
+    netMsg = r.ok === false ? r.message || "Ändern fehlgeschlagen" : "";
+    if (r.ok === false) toast(netMsg);
   } else if (action === "forget" && x) {
     if (!(await confirmDialog(`„${row.ssid}“ vergessen?`))) return;
     const r = await api("/api/network/forget", { name: x.name });
-    if (r.ok === false) toast(r.message || "Vergessen fehlgeschlagen"); else netSel = null;
+    netMsg = r.ok === false ? r.message || "Vergessen fehlgeschlagen" : "";
+    if (r.ok === false) toast(netMsg); else netSel = null;
   }
   await loadNet(action !== "metered");
 }
 function initNet() {
   $("#net-scan").onclick = safe(() => loadNet(true));
+  $("#net-hs").onclick = safe(hotspotToggle);
+  $("#net-hs-edit").onclick = safe(hotspotEdit);
   $("#net-list").onclick = safe(async (e) => {
     const b = e.target.closest("button[data-net]");
     const li = e.target.closest("li[data-ssid]");
@@ -732,7 +879,10 @@ function initNet() {
     Gerät bearbeiten → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“).</p>
     <p>Ohne feste Adresse erreichst du Soundpi im selben Netz unter <b>http://${esc(netHost)}.local</b>
     (Apple, Linux, Android ab 12, Windows 10+). Falls das nicht geht: die Adresse oben in der Karte ablesen.</p>
-    <p>Ein Handy-Hotspot: Netz verbinden und „Getaktet: an“ setzen – dann lädt Soundpi dort keine Updates.</p>`);
+    <p>Ein Handy-Hotspot: Netz verbinden und „Getaktet: an“ setzen – dann lädt Soundpi dort keine Updates.</p>
+    <p><b>Ohne Router</b> (Montage, Auto): „Eigenes WLAN“ einschalten – das Handy verbindet sich mit dem
+    Soundpi-WLAN (QR-Code) und öffnet <b>http://10.42.0.1:8080</b>. Findet Soundpi nach dem Start kein
+    Netz, schaltet er das eigene WLAN von selbst ein.</p>`);
 }
 
 /* --- Kindermodus (Elternseite) --------------------------------------------------- */
@@ -927,6 +1077,7 @@ async function loadSystem() {
   try { info = await api("/api/system"); } catch (e) { return; }
   netIp = info.ip || null; if (info.hostname) netHost = info.hostname; renderNet();
   modeInfo = info.install || null; modeSwitch = info.mode_switch || null; renderMode();
+  loadService();
   const throttled = info.throttled;
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
@@ -1120,6 +1271,8 @@ function init() {
   initBluetooth();
   initCall();
   initMode();
+  initService();
+  initDragScroll();
   initSlider();
   initTimer();
   initSystem();

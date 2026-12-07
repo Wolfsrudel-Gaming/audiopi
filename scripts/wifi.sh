@@ -8,10 +8,16 @@
 #    status                           Verbindungszustand (zur Fehlersuche)
 #    saved                            gespeicherte WLANs, je Zeile  UUID:AKTIV:GETAKTET:NAME:SSID
 #    scan                             Netze suchen, je Zeile        AKTIV:SIGNAL:SICHERHEIT:SSID
-#    connect <ssid> [metered|normal]  verbinden; das Passwort (falls nötig) kommt als erste
-#                                     Zeile über die Standardeingabe – nie als Argument
+#    connect <ssid> [metered|normal] [hidden]
+#                                     verbinden; das Passwort (falls nötig) kommt als erste
+#                                     Zeile über die Standardeingabe – nie als Argument.
+#                                     "hidden" = Netz sendet seinen Namen nicht
 #    forget <profilname>              gespeichertes WLAN löschen
 #    metered <profilname> yes|no      WLAN als getaktet markieren (Handy-Hotspot)
+#    hotspot on <ssid> [<passwort>]   eigenes WLAN (Access Point) aufspannen, Profil "soundpi-hotspot",
+#                                     Pi-Adresse 10.42.0.1; Passwort möglichst über die Standard-
+#                                     eingabe (sudo schreibt Argumente ins Journal), sonst 3. Argument
+#    hotspot off                      eigenes WLAN beenden, wieder mit bekannten Netzen verbinden
 #
 #  Ausgaben im "terse"-Format von nmcli: Felder mit ":" getrennt, ":" und "\" in Werten
 #  sind mit "\" maskiert. Es werden ausschließlich WLAN-Profile angefasst (kein Ethernet).
@@ -27,9 +33,11 @@ NMCLI="${SOUNDPI_NMCLI:-nmcli}"
 PRIO_HOME=20        # Heim-WLAN gewinnt, wenn beide sichtbar sind (Einfahrt -> Updates)
 PRIO_METERED=10     # Handy-Hotspot
 CONNECT_WAIT=45     # Sekunden, die nmcli auf die Verbindung wartet
+HOTSPOT=soundpi-hotspot   # Profilname des eigenen WLANs (fest; taucht nie unter "saved" auf)
+HOTSPOT_IP=10.42.0.1      # Adresse des Pi im eigenen WLAN (Vorgabe von NetworkManager "shared")
 
 die() { echo "wifi.sh: $*" >&2; exit 2; }
-usage() { die "Aufruf: wifi.sh status | saved | scan | connect <ssid> [metered|normal] | forget <name> | metered <name> yes|no"; }
+usage() { die "Aufruf: wifi.sh status | saved | scan | connect <ssid> [metered|normal] [hidden] | forget <name> | metered <name> yes|no | hotspot on <ssid> [<passwort>] | hotspot off"; }
 
 nm() { "$NMCLI" "$@"; }
 
@@ -52,16 +60,28 @@ check_text() {  # check_text <bezeichnung> <wert> <min-bytes> <max-bytes>
   fi
 }
 
-# Alle WLAN-Profile, je Zeile "UUID:GERÄT:NAME" (NAME noch maskiert, GERÄT leer = nicht aktiv)
+# Alle WLAN-Profile, je Zeile "UUID:GERÄT:NAME" (NAME noch maskiert, GERÄT leer = nicht aktiv).
+# Das eigene Hotspot-Profil zählt nicht dazu – es ist kein Netz, mit dem man sich verbindet.
 wifi_profiles() {
   local line uuid rest type
   while IFS= read -r line; do
     uuid="${line%%:*}"; rest="${line#*:}"
     type="${rest%%:*}"; rest="${rest#*:}"
+    [ "${rest#*:}" != "$HOTSPOT" ] || continue
     case "$type" in
       802-11-wireless|wifi) printf '%s:%s\n' "$uuid" "$rest" ;;
     esac
   done < <(nm -t -f UUID,TYPE,DEVICE,NAME connection show)
+}
+
+# Name des WLAN-Geräts (meist wlan0)
+wifi_ifname() {
+  local line dev type
+  while IFS= read -r line; do
+    dev="${line%%:*}"; type="${line#*:}"
+    [ "$type" = wifi ] && { printf '%s' "$dev"; return 0; }
+  done < <(nm -t -f DEVICE,TYPE device status)
+  printf 'wlan0'
 }
 
 # UUIDs der WLAN-Profile mit genau diesem Namen
@@ -110,12 +130,17 @@ uuids_by_ssid() {
 }
 
 cmd_connect() {
-  local ssid="$1" mode="${2:-}" pw="" before old rc=0 out="" uuid="" u
+  local ssid="$1" mode="" hidden=() pw="" before old rc=0 out="" uuid="" u opt
+  shift
   check_text "Der Netzname" "$ssid" 1 32
-  case "$mode" in
-    ""|metered|normal) ;;
-    *) die "Unbekannte Option '$mode' (erlaubt: metered, normal)" ;;
-  esac
+  for opt in "$@"; do
+    case "$opt" in
+      "") ;;
+      metered|normal) [ -z "$mode" ] || die "metered/normal nur einmal angeben"; mode="$opt" ;;
+      hidden) hidden=(hidden yes) ;;
+      *) die "Unbekannte Option '$opt' (erlaubt: metered, normal, hidden)" ;;
+    esac
+  done
   IFS= read -r pw || true   # erste Zeile der Standardeingabe; ohne Eingabe bleibt es leer
   # WPA: 8 bis 63 Zeichen (oder 64 Hex-Ziffern). Leer = offenes Netz oder gespeichertes Profil.
   [ -z "$pw" ] || check_text "Das Passwort" "$pw" 8 64
@@ -128,14 +153,16 @@ cmd_connect() {
     out="$(timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --wait "$CONNECT_WAIT" \
              connection up uuid "$uuid" </dev/null 2>&1)" || rc=$?
   elif [ -n "$pw" ]; then
-    # ANNAHME: nmcli --ask liest das Passwort auch aus einer Pipe (nicht nur vom Terminal).
-    # So steht es in keiner Prozessliste. Auf dem Pi prüfen.
-    out="$(printf '%s\n' "$pw" | timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --ask --wait "$CONNECT_WAIT" \
-             device wifi connect "$ssid" 2>&1)" || rc=$?
+    # Passwort als Argument an nmcli: `nmcli --ask` liest nur von einem Terminal, nicht aus einer
+    # Pipe – das war der Grund, warum Verbinden vom Display nicht klappte. Für die Dauer des
+    # Aufrufs steht das Passwort damit in der Prozessliste (ps); auf dem Pi gibt es nur den einen
+    # Benutzer, und in das sudo-Journal gelangt es nicht (dort stehen nur die Argumente von wifi.sh).
+    out="$(timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --wait "$CONNECT_WAIT" \
+             device wifi connect "$ssid" password "$pw" "${hidden[@]}" </dev/null 2>&1)" || rc=$?
     out="${out//"$pw"/***}"
   else
     out="$(timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --wait "$CONNECT_WAIT" \
-             device wifi connect "$ssid" </dev/null 2>&1)" || rc=$?
+             device wifi connect "$ssid" "${hidden[@]}" </dev/null 2>&1)" || rc=$?
   fi
 
   if [ "$rc" != 0 ]; then
@@ -211,12 +238,73 @@ cmd_metered() {
   echo "ok"
 }
 
+
+# -- Eigenes WLAN (Access Point) --------------------------------------------------------------
+# NetworkManager baut mit ipv4.method shared selbst DHCP/DNS (dnsmasq-base) und NAT auf; der Pi
+# ist dann unter 10.42.0.1 erreichbar. Das Funkmodul kann dabei weder suchen noch selbst verbunden
+# sein, deshalb wird ein aktives WLAN vorher getrennt und beim Ausschalten wieder freigegeben.
+cmd_hotspot_on() {
+  local ssid="$1" pw="${2:-}" ifname rc=0 out="" props
+  check_text "Der Netzname" "$ssid" 1 32
+  if [ -z "$pw" ]; then IFS= read -r pw || true; fi   # bevorzugt über die Standardeingabe
+  check_text "Das Passwort" "$pw" 8 63
+  ifname="$(wifi_ifname)"
+
+  # Ein verbundenes WLAN trennen; "device disconnect" hält auch das automatische Wiederverbinden
+  # an, bis "device set … autoconnect yes" (beim Ausschalten) es wieder erlaubt.
+  nm device disconnect "$ifname" >/dev/null 2>&1 || true
+
+  # Feste Adresse 10.42.0.1 (NetworkManager würde sonst bei Adresskonflikten ein anderes
+  # 10.42.x.0/24 wählen), nur WPA2-CCMP (iPhones und ältere Androids mögen kein TKIP), 2,4 GHz.
+  props=(802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.ssid "$ssid"
+         ipv4.method shared ipv4.addresses "$HOTSPOT_IP/24" ipv6.method disabled
+         wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp
+         wifi-sec.psk "$pw" connection.autoconnect no connection.interface-name "$ifname")
+  if nm -t -f NAME connection show | grep -qxF "$HOTSPOT"; then
+    out="$(nm connection modify id "$HOTSPOT" "${props[@]}" 2>&1)" || rc=$?
+  else
+    out="$(nm connection add type wifi ifname "$ifname" con-name "$HOTSPOT" autoconnect no \
+             ssid "$ssid" -- "${props[@]}" 2>&1)" || rc=$?
+  fi
+  if [ "$rc" = 0 ]; then
+    out="$(timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --wait "$CONNECT_WAIT" \
+             connection up id "$HOTSPOT" </dev/null 2>&1)" || rc=$?
+  fi
+  if [ "$rc" != 0 ]; then
+    printf '%s\n' "${out//"$pw"/***}" >&2
+    # Funk wieder freigeben, sonst bliebe der Pi ganz ohne Netz
+    nm device set "$ifname" autoconnect yes >/dev/null 2>&1 || true
+    case "$rc" in 3|124) exit 3 ;; esac
+    exit 1
+  fi
+  echo "ok $HOTSPOT_IP"
+}
+
+cmd_hotspot_off() {
+  local ifname
+  ifname="$(wifi_ifname)"
+  # Profil bleibt gespeichert (Name/Passwort), nur die Verbindung wird beendet
+  nm connection down id "$HOTSPOT" >/dev/null 2>&1 || true
+  # NetworkManager darf sich wieder selbst mit bekannten Netzen verbinden; schlägt das sofort
+  # fehl (kein bekanntes Netz in Reichweite), ist das kein Fehler – autoconnect probiert weiter.
+  nm device set "$ifname" autoconnect yes
+  timeout "$((CONNECT_WAIT + 15))" "$NMCLI" --wait "$CONNECT_WAIT" device connect "$ifname" \
+    </dev/null >/dev/null 2>&1 || true
+  echo "ok"
+}
+
 case "${1:-}" in
   status)  [ $# -eq 1 ] || usage; cmd_status ;;
   saved)   [ $# -eq 1 ] || usage; cmd_saved ;;
   scan)    [ $# -eq 1 ] || usage; cmd_scan ;;
-  connect) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_connect "$2" "${3:-}" ;;
+  connect) [ $# -ge 2 ] && [ $# -le 4 ] || usage; cmd_connect "$2" "${3:-}" "${4:-}" ;;
   forget)  [ $# -eq 2 ] || usage; cmd_forget "$2" ;;
   metered) [ $# -eq 3 ] || usage; cmd_metered "$2" "$3" ;;
+  hotspot)
+    case "${2:-}" in
+      on)  [ $# -eq 3 ] || [ $# -eq 4 ] || usage; cmd_hotspot_on "$3" "${4:-}" ;;
+      off) [ $# -eq 2 ] || usage; cmd_hotspot_off ;;
+      *)   usage ;;
+    esac ;;
   *)       usage ;;
 esac

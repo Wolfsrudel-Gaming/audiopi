@@ -1,5 +1,7 @@
 #!/bin/bash
 # Startet die Oberfläche im Vollbild, sobald soundpi-core antwortet.
+# --simulate-touch-screen-with-mouse: Manche Touch-Displays melden sich als Maus; dann scrollt ein
+# Wisch mit dem Finger nur so wie ein Wisch auf dem Handy. Echte Touch-Eingaben bleiben unberührt.
 # Wird über ~/.config/autostart/soundpi-kiosk.desktop beim Desktop-Login gestartet.
 URL="${SOUNDPI_URL:-http://127.0.0.1:8080/}"
 
@@ -26,5 +28,6 @@ exec "$BROWSER" \
   --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
   --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
   --overscroll-history-navigation=0 --disable-pinch \
+  --touch-events=enabled --simulate-touch-screen-with-mouse \
   --check-for-update-interval=31536000 --password-store=basic \
   --ozone-platform-hint=auto --autoplay-policy=no-user-gesture-required

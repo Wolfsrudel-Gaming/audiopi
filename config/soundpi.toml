@@ -4,12 +4,13 @@
 [general]
 name = "Soundpi"
 # "127.0.0.1" = nur das Display.  "0.0.0.0" = Oberfläche auch vom Handy/PC im WLAN.
-http_host = "127.0.0.1"
+http_host = "0.0.0.0"          # auch vom Handy/Laptop im selben Netz erreichbar (http://soundpi.local:8080)
 http_port = 8080
 
 [audio]
-card = "wm8960soundcard"
-master_control = "Playback"   # Hardware-Regler (Lautsprecher + 3,5 mm)
+card = "wm8960soundcard"      # trägt der Installer ein: HAT, USB-Karte, "Headphones" (Pi 4) oder "Loopback" (nur Bluetooth)
+capture_card = ""             # Mikrofon: "" = wie card, "none" = keine Aufnahme
+master_control = "Playback"   # Hardware-Regler des HAT; andere Karten: "Soundpi Master" (Software)
 start_volume = 45
 volume_step = 8               # Schrittweite für "lauter"/"leiser" in Prozent
 max_volume = 100              # z. B. 80, um die kleinen Lautsprecher zu schonen
@@ -36,6 +37,7 @@ services = ["spotify", "tidal", "ytmusic"]
 [bluetooth]
 enabled = true
 pair_timeout = 120            # Sekunden sichtbar nach "Handy koppeln"
+# adapter = "hci0"           # Hauptadapter fürs Handy (leer = hci0); ein USB-Stick (hci1) übernimmt dann Kopfhörer/Lautsprecher
 output = true                 # Bluetooth-Lautsprecher/Kopfhörer als Ausgang wählbar (System → Bluetooth)
 loop_opts = "-t 200000"       # Puffer des Bluetooth-Ausgangs in µs; bei Aussetzern 300000 … 500000
 
@@ -47,6 +49,19 @@ ring = true                   # Klingelton über den Lautsprecher
 idle_clock_after = 90         # Sekunden Pause -> große Uhr
 dim_after = 600               # Sekunden ohne Berührung (und ohne Musik) -> abdunkeln, 0 = nie
 accent = "#5eead4"
+
+[network]
+# WLAN über NetworkManager (System → Netz / WLAN am Display). manage = false: nichts anfassen.
+manage = true
+poll = 15                     # Sekunden zwischen zwei Statusabfragen
+updates_on_metered = false    # keine automatischen Updates am Handy-Hotspot
+# Eigenes WLAN (Hotspot) für Orte ohne Router: Handy damit verbinden, Oberfläche unter
+# http://10.42.0.1:8080 (dafür oben http_host = "0.0.0.0"). Leeres Passwort = festes
+# Geräte-Passwort "soundpi-NNNN" (steht am Display); der Installer trägt hier ein zufälliges ein.
+hotspot_ssid = "Soundpi"
+hotspot_password = ""
+hotspot_fallback = true       # kein Netz nach dem Start -> eigenes WLAN von selbst einschalten
+hotspot_fallback_after = 90   # Sekunden Wartezeit auf Router/Handy-Hotspot, bevor das passiert
 
 [weather]
 enabled = true

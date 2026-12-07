@@ -179,6 +179,31 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   selbst), go-librespot 0.9.0 (SHA-256 aus dem MA-Dockerfile) nach /usr/local/bin, cliairplay optional,
   torch-CPU-Index, ffmpeg ≥ 7 aus Trixie. Unit `soundpi-music-assistant.service` (nativ) bzw.
   `soundpi-music-assistant-docker.service`. Nie aus dem Git-Quelltext bauen (app_secrets.json fehlt).
+- **Soundkarte erkennen / ohne HAT:** Installer (`detect_card`): config-Wunsch > `wm8960soundcard` > USB/I2S >
+  `Headphones` (Pi 4) > `vc4hdmi*` > keine (→ `card = "Loopback"`, snd-aloop immer laden). Vorlagen
+  `config/asound*.conf` nutzen `pcm.soundpi_capture` (Aufnahme) und `pcm.soundpi_sink` aus
+  `/etc/soundpi/asound-sink.conf` (`btout.sink_conf_text(card, bluetooth, capture)`; `capture_card = "none"`
+  → `type null`); `wm8960soundcard` in der Vorlage wird per sed durch die Regler-Karte ersetzt. Ohne HAT:
+  `master_control = "Soundpi Master"` (Softvol vor dmix, in den Vorlagen ohne DSP), Mixer-Einheit nur für
+  den HAT, Dienste starten auch ohne Karte. `http_host` jetzt `0.0.0.0` (Installer stellt 127.0.0.1 um).
+- **Eigenes WLAN (Hotspot):** NetworkManager-Profil `soundpi-hotspot` (`mode ap`, `ipv4.method shared`,
+  Pi = 10.42.0.1, braucht `dnsmasq-base`) über `scripts/wifi.sh hotspot on <ssid> [pw]|off` (Passwort als
+  erste stdin-Zeile, nicht im sudo-Journal). `soundpi/net.py`: `snapshot()["hotspot"]` (active, ssid,
+  password, url, clients aus dnsmasq-Leases, qr), `hotspot_on/off`, Zugangsdaten in `data_dir/hotspot.json`
+  (0600), Vorgaben `[network] hotspot_ssid/hotspot_password/hotspot_fallback/hotspot_fallback_after=90`;
+  leeres Passwort → `soundpi-NNNN` aus sha256(hostname|MAC|machine-id), Installer trägt ein zufälliges ein.
+  Rückfall: `hotspot_fallback_after` s nach dem Start ohne Netz → Hotspot automatisch. `POST
+  /api/network/hotspot`, `GET /api/network/hotspot/qr.svg` (segno). Scan/Connect während Hotspot gesperrt.
+  WLAN-Verbinden ohne `nmcli --ask` (`device wifi connect SSID password PW [hidden yes]`), Fehler bleiben
+  in `#net-msg` stehen. soundpi in Gruppe `netdev` + polkit-Regel `50-soundpi-network.rules`.
+- **Mehrere Bluetooth-Adapter:** `[bluetooth] adapter` (leer = hci0) ist der Hauptadapter für das Handy
+  (A2DP-Sink/HFP); alle Adapter werden eingeschaltet, Suche läuft auf allen, Kopfhörer/Lautsprecher
+  (A2DP-Quelle) bevorzugt auf dem zweiten Adapter (USB-Stick). `info()["adapters"]`, je Gerät `adapter`.
+- **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
+  `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
+  aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
+  zurück zur Oberfläche. Kiosk: `--touch-events=enabled --simulate-touch-screen-with-mouse`, dazu
+  `initDragScroll()` in app.js (Ziehen mit Maus-artigem Zeiger scrollt, unterdrückt den Klick danach).
 - **Bausteine am Display:** `POST /api/system/mode` nimmt neben `profile/dsp/multiroom` auch
   `voice|streaming|tidal|bluetooth: bool` und `full: true` (Vollpaket nachrüsten) – `profile` ist
   optional. `mode.sh [betriebsart] [--voice|--no-voice …|--full]` → `install.sh --update …`; der
@@ -279,6 +304,14 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Bausteine einzeln am Display dazu-/abschalten, „Vollpaket nachrüsten“ ohne SSH, Installer-
       Fortschritt/Hinweise/Neustart-Knopf am Display (2026-12-07; pytest mit Ersatz-systemd, Demo im
       Browser)
+- [x] Ohne HAT hörbar (Soundkarte erkennen, Software-Master, nur Bluetooth), Oberfläche im Netz
+      (`http_host 0.0.0.0`), Touch-Scrollen (Kiosk-Schalter + Zieh-Scrollen), Service-Karte (SSH/Terminal/
+      Desktop ohne SSH), eigenes WLAN mit QR + Rückfall, WLAN-Verbinden ohne `--ask`, zwei Bluetooth-
+      Adapter (JBL-Kopfhörer + Handy) (2026-12-07; pytest gegen nmcli-/BlueZ-Attrappen, Demo im Browser)
+- [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,
+      Heimnetz kehrt nach „aus“ zurück?), `--simulate-touch-screen-with-mouse` am Elecrow-Display, polkit-
+      Regel, `Soundpi Master`-Softvol erscheint erst nach erstem Öffnen, USB-Bluetooth-Stick als A2DP-Quelle
+      (`bluealsa:DEV=…` ohne HCI-Angabe), Kartenerkennung ohne HAT
 - [ ] Offen auf echter Hardware: Bluetooth-Ausgang (alsaloop-Puffer, AVRCP-Lautstärke), Freisprechen
       (SCO am Pi-4-BT, Echo, Mikro-Pegel, +CLIP je Handy), ma-native.sh (Dauer der Installation,
       aiolibdatachannel-Übersetzung, go-librespot), mode.sh-Wechsel Ende-zu-Ende

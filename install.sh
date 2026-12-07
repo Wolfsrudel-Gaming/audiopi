@@ -237,6 +237,7 @@ cat <<EOF
       • $( [ $BOOTCFG = 1 ] && echo "$BOOT/config.txt: WM8960-Overlay aktivieren (mit Rückfrage)" || echo "config.txt bleibt unverändert")
       • /etc/asound.conf, /etc/mpd.conf, /etc/shairport-sync.conf, /etc/raspotify/conf (mit .bak)
       • Programm nach $APP, Einstellungen in $ETC, Musik in $MUSIC
+      • Soundkarte wird erkannt (WM8960-HAT, USB, Kopfhörerbuchse, sonst nur Bluetooth); Oberfläche im Netz: http://$(hostname).local:8080
       • Dienste: soundpi-core$( [ $VOICE = 1 ] && echo ", soundpi-voice (offline Sprachsteuerung, ~150 MB Modelle)")
       • $( [ $KIOSK = 1 ] && echo "Vollbild-Oberfläche + automatische Anmeldung am Desktop" || echo "kein Kiosk-Modus")
       • $( [ $STREAMING = 1 ] && echo "Music Assistant ($( [ "$MA_MODE" = native ] && echo "eigene Python-3.14-Umgebung unter $APP/ma, kein Docker" || echo "Docker")) für Spotify, Tidal, YouTube Music + Player Squeezelite" || echo "kein Music Assistant")
@@ -255,6 +256,8 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 PKGS=(mpd mpc shairport-sync avahi-daemon alsa-utils python3-venv python3-dev curl ca-certificates
       unzip dbus rsync git)
+# dnsmasq-base: NetworkManager braucht es für das eigene WLAN (Hotspot, ipv4.method shared)
+if apt-cache policy dnsmasq-base 2>/dev/null | grep -q 'Candidate: [0-9]'; then PKGS+=(dnsmasq-base); fi
 [ "$STREAMING" = 1 ] && PKGS+=(squeezelite)
 [ "$BT" = 1 ] && PKGS+=(bluez bluez-alsa-utils)
 { [ "$DSP" = 1 ] || [ "$FULL" = 1 ]; } && PKGS+=(libasound2-plugins)       # guter Abtastratenwandler (44,1 -> 48 kHz)
@@ -283,6 +286,39 @@ if [ "$KIOSK" = 1 ]; then
 fi
 apt-get install -y -qq --no-install-recommends "${PKGS[@]}"
 ok "Pakete installiert"
+
+# --- 1b. Soundkarte erkennen ------------------------------------------------------------
+# Reihenfolge: in config.toml eingetragene Karte (wenn vorhanden) > WM8960-HAT > USB-/I2S-Karte >
+# Kopfhörerbuchse des Pi 4 ("Headphones") > HDMI > keine (dann Loopback: Ton nur über Bluetooth).
+step "Soundkarte"
+alsa_cards() { aplay -l 2>/dev/null | sed -n 's/^card [0-9]*: \([^ ]*\) \[.*/\1/p' | sort -u; }
+detect_card() {  # detect_card <Wunsch aus config.toml>
+  local want="$1" cards usb
+  cards="$(alsa_cards)"
+  if [ -n "$want" ] && [ "$want" != Loopback ] && grep -qxF "$want" <<<"$cards"; then echo "$want"; return; fi
+  if grep -qx wm8960soundcard <<<"$cards"; then echo wm8960soundcard; return; fi
+  usb="$(grep -vxE 'Headphones|vc4hdmi[0-9]*|Loopback|b1|b2|wm8960soundcard' <<<"$cards" | head -n 1)"
+  if [ -n "$usb" ]; then echo "$usb"; return; fi
+  if grep -qx Headphones <<<"$cards"; then echo Headphones; return; fi
+  grep -x 'vc4hdmi[0-9]*' <<<"$cards" | head -n 1
+}
+CARD_WANT="$(awk '/^\[/{s=($0=="[audio]")} s && /^card *=/{sub(/^[^"]*"/,""); sub(/".*/,""); print}' "$ETC/config.toml" 2>/dev/null | tail -n 1)"
+CARD="$(detect_card "$CARD_WANT")"
+if [ -n "$CARD" ]; then
+  CTL_CARD="$CARD"
+  if arecord -l 2>/dev/null | grep -q "^card [0-9]*: $CARD "; then CAPTURE_CARD="$CARD"; else CAPTURE_CARD=none; fi
+  case "$CARD" in
+    wm8960soundcard) info "Soundkarte: WM8960 Audio HAT (Lautsprecher, Kopfhörer/Line, 2 Mikrofone)" ;;
+    Headphones) info "Soundkarte: Kopfhörerbuchse des Pi (kein Mikrofon) – kein HAT gefunden" ;;
+    vc4hdmi*) info "Soundkarte: HDMI-Ton des Displays (kein Mikrofon) – kein HAT gefunden" ;;
+    *) info "Soundkarte: $CARD (USB/I2S)$( [ "$CAPTURE_CARD" = none ] && echo ", ohne Aufnahme")" ;;
+  esac
+else
+  CTL_CARD=Loopback; CAPTURE_CARD=none
+  warn "Keine Soundkarte gefunden – Ton geht nur über einen Bluetooth-Lautsprecher/Kopfhörer (System → Bluetooth)"
+fi
+if [ "$CARD" = wm8960soundcard ]; then MASTER_CONTROL=Playback; else MASTER_CONTROL="Soundpi Master"; fi
+ok "Lautstärkeregler: $MASTER_CONTROL auf Karte $CTL_CARD"
 
 if ! dpkg -s raspotify >/dev/null 2>&1 && [ "$UPDATE" = 1 ]; then
   info "raspotify nicht installiert – beim Update werden keine Paketquellen hinzugefügt"
@@ -362,6 +398,17 @@ if ! id soundpi >/dev/null 2>&1; then
 fi
 usermod -aG audio soundpi
 getent group bluetooth >/dev/null && usermod -aG bluetooth soundpi
+# WLAN lesen/suchen als Dienstbenutzer (NetworkManager erlaubt es der Gruppe netdev; Regel zur Sicherheit)
+getent group netdev >/dev/null && usermod -aG netdev soundpi
+install -d /etc/polkit-1/rules.d
+cat >/etc/polkit-1/rules.d/50-soundpi-network.rules <<'EOF'
+// Soundpi: der Dienstbenutzer darf NetworkManager bedienen (WLAN suchen/verbinden, Hotspot am Display)
+polkit.addRule(function(action, subject) {
+    if (subject.user == "soundpi" && action.id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
 install -d -o soundpi -g soundpi -m 0755 "$DATA"
 install -d -m 0755 "$ETC" "$APP" /srv/soundpi
 install -d -o "$TARGET_USER" -g audio -m 2775 "$MUSIC"
@@ -386,6 +433,7 @@ chmod 0755 "$APP"/scripts/*.sh
 PIP="$APP/venv/bin/pip"
 "$PIP" install -q --upgrade pip
 "$PIP" install -q aiohttp python-mpd2 dbus-fast
+"$PIP" install -q segno || warn "segno nicht installiert – kein QR-Code für den Hotspot"
 if [ "$DSP" = 1 ] || [ "$FULL" = 1 ]; then
   "$PIP" install -q numpy || warn "numpy nicht installiert – Einmessen steht nicht zur Verfügung"
 fi
@@ -436,12 +484,25 @@ fi
 step "Konfiguration"
 TEMPLATE="$REPO_DIR/config/soundpi.toml"
 [ "$PROFILE" = car ] && TEMPLATE="$REPO_DIR/config/soundpi-car.toml"
-# Ziel des ALSA-Mischers (ohne Klangprozessor): HAT, oder bei Bluetooth-Ausgang der Loopback – schreibt soundpi-core
-if [ ! -f "$ETC/asound-sink.conf" ]; then
-  install -o soundpi -g soundpi -m 0644 "$REPO_DIR/config/asound-sink.conf" "$ETC/asound-sink.conf"
-else
-  chown soundpi:soundpi "$ETC/asound-sink.conf"
+# Ziel des ALSA-Mischers (ohne Klangprozessor) und Aufnahmequelle: erkannte Karte; den Bluetooth-Ausgang
+# (Loopback-Substream 2) schreibt soundpi-core beim Start selbst wieder hinein, wenn einer gewählt war.
+SINK_TMP="$(mktemp)"
+sed "s/\"wm8960soundcard\"/\"$CTL_CARD\"/" "$REPO_DIR/config/asound-sink.conf" >"$SINK_TMP"
+if [ "$CAPTURE_CARD" = none ]; then
+  python3 - "$SINK_TMP" <<'PY'
+import re, sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+t = re.sub(r"pcm\.soundpi_capture \{.*?\n\}\n", "pcm.soundpi_capture {\n    type null\n}\n", t, flags=re.S)
+open(p, "w", encoding="utf-8").write(t)
+PY
 fi
+if [ ! -f "$ETC/asound-sink.conf" ] || ! cmp -s "$SINK_TMP" "$ETC/asound-sink.conf"; then
+  install -o soundpi -g soundpi -m 0644 "$SINK_TMP" "$ETC/asound-sink.conf"
+  info "geschrieben: $ETC/asound-sink.conf (Karte $CTL_CARD)"
+fi
+rm -f "$SINK_TMP"
+chown soundpi:soundpi "$ETC/asound-sink.conf"
 if [ ! -f "$ETC/config.toml" ]; then
   install -m 0644 "$TEMPLATE" "$ETC/config.toml"
   ok "Einstellungen: $ETC/config.toml (Profil $PROFILE)"
@@ -450,15 +511,20 @@ else
 fi
 # Profil und Klangprozessor in der vorhandenen Datei eintragen (alles andere bleibt, wie es ist)
 APPLY_MODULES=0; { [ "$UPDATE" = 0 ] || [ "$MODULES_CLI" = 1 ]; } && APPLY_MODULES=1
-if [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ] || [ "$MODULES_CLI" = 1 ]; then
+APPLY_SELECTION=0; { [ "$UPDATE" = 0 ] || [ "$SELECTION_CLI" = 1 ]; } && APPLY_SELECTION=1
+# Immer: erkannte Soundkarte/Regler/Aufnahme und die Erreichbarkeit im Netz (http_host); Profil/Klangprozessor/
+# Multiroom und Bausteine nur bei Erstinstallation oder ausdrücklicher Wahl
+if true; then
   [ "$PROFILE_CHANGED" = 1 ] && backup "$ETC/config.toml"
   python3 - "$ETC/config.toml" "$PROFILE" "$DSP" "$MULTIROOM" "$MR_SERVER" \
-    "$APPLY_MODULES" "$VOICE" "$STREAMING" "$BT" <<'PY'
+    "$APPLY_MODULES" "$VOICE" "$STREAMING" "$BT" "$APPLY_SELECTION" "$CTL_CARD" "$CAPTURE_CARD" "$MASTER_CONTROL" "$CARD" <<'PY'
 import re, sys
 path, profile, dsp = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 multiroom, mr_server = sys.argv[4], sys.argv[5]
 apply_modules = sys.argv[6] == "1"
 modules = {"voice": sys.argv[7] == "1", "music_assistant": sys.argv[8] == "1", "bluetooth": sys.argv[9] == "1"}
+apply_selection = sys.argv[10] == "1"
+ctl_card, capture_card, master_control, real_card = sys.argv[11:15]
 text = open(path, encoding="utf-8").read()
 
 
@@ -477,15 +543,42 @@ def set_key(text, section, key, value):
     return "\n".join(lines)
 
 
-new = set_key(text, "general", "profile", f'"{profile}"')
-# Nur eintragen, wenn es vom Standard des Profils abweicht oder schon ein Eintrag da ist
-default_dsp = profile in ("car", "case", "full")
-if dsp != default_dsp or re.search(r"(?m)^\[dsp\]", new):
-    new = set_key(new, "dsp", "enabled", "true" if dsp else "false")
-default_multiroom = "client" if profile == "satellite" else "off"
-if multiroom != default_multiroom or mr_server or re.search(r"(?m)^\[multiroom\]", new):
-    new = set_key(new, "multiroom", "role", f'"{multiroom}"')
-    new = set_key(new, "multiroom", "server", f'"{mr_server}"')
+def get_key(text, section, key):
+    m = re.search(rf"(?ms)^\[{re.escape(section)}\]\n(.*?)(?=^\[|\Z)", text)
+    if not m:
+        return None
+    k = re.search(rf"(?m)^{re.escape(key)}\s*=\s*(.+?)\s*(?:#.*)?$", m.group(1))
+    return k.group(1).strip().strip('"') if k else None
+
+
+new = text
+# Soundkarte, Regler, Aufnahme: immer die erkannte Karte (steckt der HAT später, wird er beim nächsten
+# Update wieder eingetragen); "Soundpi Master" = Software-Regler aus asound.conf für Karten ohne HAT-Regler
+new = set_key(new, "audio", "card", f'"{ctl_card}"')
+new = set_key(new, "audio", "capture_card", '"none"' if capture_card == "none" else '""')
+new = set_key(new, "audio", "master_control", f'"{master_control}"')
+if real_card and real_card != "wm8960soundcard" and \
+        get_key(new, "dsp", "playback_device") in (None, "hw:wm8960soundcard,0"):
+    new = set_key(new, "dsp", "playback_device", f'"hw:{real_card},0"')
+# Oberfläche aus dem Netz erreichbar (Handy/Laptop): die alte Vorgabe 127.0.0.1 einmal umstellen
+if get_key(new, "general", "http_host") in (None, "127.0.0.1"):
+    new = set_key(new, "general", "http_host", '"0.0.0.0"')
+# Eigenes WLAN (Hotspot): einmal ein zufälliges Passwort eintragen, wenn noch keins da ist
+# (steht am Display unter Netz / WLAN; ohne Eintrag gälte das abgeleitete "soundpi-NNNN")
+if not get_key(new, "network", "hotspot_password"):
+    import secrets
+    pw = "soundpi-" + "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+    new = set_key(new, "network", "hotspot_password", f'"{pw}"')
+if apply_selection:
+    new = set_key(new, "general", "profile", f'"{profile}"')
+    # Nur eintragen, wenn es vom Standard des Profils abweicht oder schon ein Eintrag da ist
+    default_dsp = profile in ("car", "case", "full")
+    if dsp != default_dsp or re.search(r"(?m)^\[dsp\]", new):
+        new = set_key(new, "dsp", "enabled", "true" if dsp else "false")
+    default_multiroom = "client" if profile == "satellite" else "off"
+    if multiroom != default_multiroom or mr_server or re.search(r"(?m)^\[multiroom\]", new):
+        new = set_key(new, "multiroom", "role", f'"{multiroom}"')
+        new = set_key(new, "multiroom", "server", f'"{mr_server}"')
 if apply_modules:
     # Bausteine an/aus: nur den Schalter "enabled" im jeweiligen Abschnitt anfassen
     for section, on in modules.items():
@@ -520,6 +613,12 @@ elif [ "$MULTIROOM" = server ]; then
 fi
 # Bluetooth-Lautsprecher als Ausgang: Mischer -> Loopback-Substream 2 -> alsaloop -> bluealsa
 [ "$BT" = 1 ] && NEED_ALOOP=1
+# Keine Soundkarte: der Software-Regler hängt an der Loopback-Karte, Ton geht nur über Bluetooth
+[ -z "$CARD" ] && NEED_ALOOP=1
+# Erkannte Karte in die Vorlage eintragen (Regler "Soundpi Music"/"Soundpi Master", ctl.!default)
+ASOUND_TMP="$(mktemp)"
+sed "s/wm8960soundcard/$CTL_CARD/g" "$ASOUND_SRC" >"$ASOUND_TMP"
+ASOUND_SRC="$ASOUND_TMP"
 if [ "$NEED_ALOOP" = 1 ]; then
   # virtuelle Soundkarte "Loopback": Substream 0 CamillaDSP, 1 Snapserver, 2 Bluetooth-Ausgang
   echo "snd-aloop" >/etc/modules-load.d/soundpi-aloop.conf
@@ -665,6 +764,7 @@ udevadm trigger --subsystem-match=block --action=add 2>/dev/null || true   # sch
 install -d /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=60M\n' >/etc/systemd/journald.conf.d/soundpi.conf
 MIXER_MODE=speaker; { [ "$PROFILE" = car ] || [ "$PROFILE" = case ] || [ "$PROFILE" = full ]; } && MIXER_MODE=line
+[ "$CARD" = wm8960soundcard ] || MIXER_MODE=none   # andere Karten haben keine WM8960-Signalwege
 if [ "$(cat "$DATA/.mixer-done" 2>/dev/null)" != "$MIXER_MODE" ]; then rm -f "$DATA/.mixer-done"; fi
 if [ "$BT" = 1 ]; then
   put "$REPO_DIR/systemd/dropins/bluealsa.conf" /etc/systemd/system/bluealsa.service.d/soundpi.conf
@@ -740,15 +840,21 @@ if [ "$BT" = 1 ]; then
   ok "Bluetooth eingerichtet: Empfang, Lautsprecher als Ausgang, Freisprechen (System → Bluetooth)"
 fi
 
-if aplay -l 2>/dev/null | grep -qi wm8960; then
+if [ "$CARD" = wm8960soundcard ]; then
   "$APP/scripts/mixer-setup.sh" wm8960soundcard "$MIXER_MODE" && echo "$MIXER_MODE" >"$DATA/.mixer-done"
+elif [ "$MIXER_MODE" = none ]; then
+  echo none >"$DATA/.mixer-done"
+fi
+if [ -n "$CARD" ] || [ -d /sys/module/snd_aloop ]; then
   # Reihenfolge: erst der Klangprozessor (belegt den DAC), dann die Quellen
   for s in soundpi-camilladsp snapserver snapclient mpd shairport-sync raspotify soundpi-core soundpi-voice soundpi-car; do
     systemctl is-enabled -q "$s" 2>/dev/null && systemctl restart "$s" || true
   done
-  ok "Dienste gestartet"
+  # Software-Regler "Soundpi Master"/"Soundpi Music" entstehen beim ersten Öffnen des Mischers
+  timeout 3 aplay -q -D voice -f S16_LE -r 48000 -c 2 -d 1 /dev/zero >/dev/null 2>&1 || true
+  ok "Dienste gestartet (Soundkarte: $CTL_CARD)"
 else
-  warn "WM8960 noch nicht aktiv – Dienste starten nach dem Neustart"
+  warn "Keine Soundkarte und kein Loopback-Modul – Dienste starten nach dem Neustart"
   REBOOT_NEEDED=1
   systemctl restart soundpi-core || true
 fi
@@ -842,6 +948,20 @@ Exec=$APP/scripts/kiosk.sh
 X-GNOME-Autostart-enabled=true
 EOF
   chown "$TARGET_USER:" "$AUTOSTART/soundpi-kiosk.desktop"
+  # Zurück zur Oberfläche, wenn sie am Display (System → Service) beendet wurde: Symbol auf dem Desktop
+  DESK="$TARGET_HOME/Desktop"; [ -d "$DESK" ] || DESK="$TARGET_HOME/Schreibtisch"
+  if [ -d "$DESK" ]; then
+    cat >"$DESK/soundpi.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Soundpi
+Comment=Soundpi-Oberfläche im Vollbild starten
+Exec=$APP/scripts/kiosk.sh
+Icon=audio-speakers
+Terminal=false
+EOF
+    chown "$TARGET_USER:" "$DESK/soundpi.desktop"; chmod 0755 "$DESK/soundpi.desktop"
+  fi
   ok "Oberfläche startet nach dem Login im Vollbild"
   if command -v raspi-config >/dev/null && [ "$UPDATE" = 0 ]; then
     if confirm "Automatisch am Desktop anmelden und Bildschirmschoner aus (für Kiosk nötig)?" j; then

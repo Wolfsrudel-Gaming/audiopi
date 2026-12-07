@@ -16,7 +16,8 @@ DEFAULTS: dict = {
     "general": {
         "name": "Soundpi",
         # 127.0.0.1 = nur das Display. 0.0.0.0 = auch vom Handy im WLAN erreichbar.
-        "http_host": "127.0.0.1",
+        # 0.0.0.0 = Oberfläche auch vom Handy/Laptop im selben Netz erreichbar (http://soundpi.local:8080)
+        "http_host": "0.0.0.0",
         "http_port": 8080,
         "data_dir": "/var/lib/soundpi",
         # "home" = Lautsprecher im Zimmer, "car" = fest im Auto, "case" = Sound-Koffer,
@@ -24,7 +25,11 @@ DEFAULTS: dict = {
         "profile": "home",
     },
     "audio": {
+        # Soundkarte: der Installer trägt die erkannte Karte ein (wm8960soundcard, USB-Karte, "Headphones"
+        # = Kopfhörerbuchse des Pi 4, "Loopback" = keine Karte, Ton nur über Bluetooth-Lautsprecher)
         "card": "wm8960soundcard",
+        # Karte für Aufnahme/Mikrofon: "" = wie card, "none" = keine (Sprachsteuerung hört dann nichts)
+        "capture_card": "",
         # Hardware-Lautstärke (wirkt auf Lautsprecher- und Kopfhörer-Ausgang)
         "master_control": "Playback",
         # Software-Regler aus asound.conf, nur für Musik (zum "Ducken" bei Sprache)
@@ -59,6 +64,9 @@ DEFAULTS: dict = {
     },
     "bluetooth": {
         "enabled": True, "name": "", "pair_timeout": 120,
+        # Hauptadapter für Handy-Kopplung/Sichtbarkeit ("hci0", "hci1" …; leer = hci0 bzw. der erste).
+        # Weitere Adapter (USB-Stick) suchen mit und sind für Lautsprecher/Kopfhörer bevorzugt.
+        "adapter": "",
         # Nach dem Start bekannte Handys von selbst verbinden (BlueZ tut das nach Kaltstart nicht)
         "autoconnect": True,
         # Nach dem Verbinden gleich "Play" ans Handy schicken
@@ -193,7 +201,13 @@ DEFAULTS: dict = {
         "play_device": "voice",
     },
     # WLAN/Hotspot (NetworkManager). Bei getakteter Verbindung keine automatischen Updates.
-    "network": {"manage": True, "poll": 15, "updates_on_metered": False},
+    # Eigenes WLAN (Access Point) für Orte ohne Router: Name/Passwort; leeres Passwort = festes
+    # Geräte-Passwort "soundpi-NNNN" (aus Rechnername/MAC abgeleitet, siehe net.py). Ist der Pi
+    # hotspot_fallback_after Sekunden nach dem Start weder per WLAN noch Kabel verbunden, spannt
+    # er das eigene WLAN von selbst auf (hotspot_fallback). Pi-Adresse im eigenen WLAN: 10.42.0.1.
+    "network": {"manage": True, "poll": 15, "updates_on_metered": False,
+                "hotspot_ssid": "Soundpi", "hotspot_password": "",
+                "hotspot_fallback": True, "hotspot_fallback_after": 90},
     # USB-Stick mit Musik: wird nur lesend eingehängt
     "usb": {"mount_root": "/srv/soundpi/music/usb"},
     # Push-Meldung neuer Versionen (GitHub Action -> ntfy -> Pi); Kanalname in /etc/soundpi/update-topic

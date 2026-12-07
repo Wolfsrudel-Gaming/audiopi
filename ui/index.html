@@ -199,10 +199,23 @@
           <h3>Netz / WLAN</h3>
           <p class="small" id="net-status">–</p>
           <p class="muted small" id="net-addr"></p>
+          <p class="small hs-msg hidden" id="net-msg"></p>
           <ul id="net-list" class="services netlist"></ul>
           <div class="actions">
             <button class="btn" id="net-scan"><i data-icon="search"></i>Netze suchen</button>
             <button class="btn" id="net-info"><i data-icon="cloud"></i>Feste Adresse …</button>
+          </div>
+          <div class="krow mod hs-row"><span>Eigenes WLAN (Hotspot)<small id="net-hs-sub">Für Orte ohne Router: Soundpi spannt selbst ein WLAN auf</small></span><button class="toggle" id="net-hs" role="switch" aria-label="Eigenes WLAN"><span></span></button></div>
+          <div class="hs-box hidden" id="net-hs-box">
+            <img class="hs-qr" id="net-hs-qr" alt="QR-Code: WLAN verbinden">
+            <div class="hs-text">
+              <p><span class="muted">Netz</span> <b id="net-hs-ssid"></b></p>
+              <p><span class="muted">Passwort</span> <b id="net-hs-pw"></b></p>
+              <p><span class="muted">Adresse</span> <b id="net-hs-url"></b></p>
+              <p class="muted small" id="net-hs-hint">Handy mit diesem WLAN verbinden, dann Soundpi im Browser öffnen. AirPlay klappt so direkt. Spotify Connect braucht Internet am Handy und am Pi – im eigenen WLAN hat der Pi keins.</p>
+              <p class="small hs-msg hidden" id="net-hs-warn"></p>
+              <div class="actions one"><button class="btn" id="net-hs-edit"><i data-icon="search"></i>Name/Passwort ändern …</button></div>
+            </div>
           </div>
         </div>
         <div class="card" id="bt-card">
@@ -244,6 +257,17 @@
             <button class="btn" data-action="reboot"><i data-icon="restart"></i>Neustart</button>
             <button class="btn danger" data-action="poweroff"><i data-icon="power"></i>Ausschalten</button>
           </div>
+        </div>
+        <div class="card" id="svc-card">
+          <h3>Service / Zugriff</h3>
+          <p class="muted small" id="svc-info">–</p>
+          <div class="krow"><span>SSH-Zugang<small id="svc-ssh-hint"></small></span><button class="toggle" id="svc-ssh" role="switch"><span></span></button></div>
+          <div class="actions">
+            <button class="btn" id="svc-terminal"><i data-icon="settings"></i><span>Terminal öffnen</span></button>
+            <button class="btn" id="svc-desktop"><i data-icon="power"></i><span>Desktop zeigen</span></button>
+            <button class="btn hidden" id="svc-kiosk"><i data-icon="restart"></i><span>Oberfläche starten</span></button>
+          </div>
+          <p class="muted small" id="svc-note">Raspberry Pi OS bleibt die Grundlage; Soundpi läuft darüber als Oberfläche. Hier kommst du ohne SSH ans System: Terminal über der Oberfläche, oder Oberfläche beenden und den Desktop benutzen (zurück über das Symbol „Soundpi“ auf dem Desktop).</p>
         </div>
       </div>
     </section>

@@ -49,6 +49,8 @@ SERVICES = ["soundpi-core", "soundpi-camilladsp", "soundpi-car", "soundpi-voice"
 INSTALL_CONF = "/etc/soundpi/install.conf"
 MODE_SCRIPT = "/opt/soundpi/scripts/mode.sh"
 INSTALL_LOG = "/var/log/soundpi-install.log"
+SERVICE_SCRIPT = "/opt/soundpi/scripts/service.sh"   # SSH an/aus, Terminal/Desktop/Oberfläche am Display
+SERVICE_ACTIONS = ("ssh-on", "ssh-off", "terminal", "desktop", "kiosk")
 # Bausteine, die sich am Display einzeln dazu- oder abschalten lassen (Schlüssel in install.conf -> API-Name)
 MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth"}
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
@@ -78,6 +80,7 @@ class Soundpi:
         self.demo_install = {"full": False, "dsp": bool(cfg["dsp"].get("enabled")), "multiroom": "off",
                              "voice": True, "streaming": True, "tidal": False, "bluetooth": True}
         self._demo_switch_until = 0.0
+        self.demo_service = {"ssh": "off", "kiosk": True, "session": True, "user": "pi", "terminal": "lxterminal"}
         # Klangprozessor (CamillaDSP): Lautstärke läuft dann über dessen Main-Fader
         self.dsp: Dsp | None = None
         if cfg["dsp"].get("enabled"):
@@ -307,6 +310,33 @@ class Soundpi:
                                                              "profile", "full", "update")}
         except (OSError, ValueError):
             pass
+        return info
+
+    async def service_status(self) -> dict:
+        """Service-Zugriff (scripts/service.sh status): SSH, Oberfläche, Desktop-Sitzung, Benutzer."""
+        info = {"available": False, "ssh": None, "kiosk": None, "session": None, "user": None, "terminal": None}
+        if self.demo:
+            return {**info, **self.demo_service, "available": True}
+        if not os.access(SERVICE_SCRIPT, os.X_OK):
+            return info
+        code, out = await run("sudo", "-n", SERVICE_SCRIPT, "status", timeout=10)
+        if code != 0:
+            info["problem"] = out.strip()[:200]
+            return info
+        for line in out.splitlines():
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key, value = key.strip(), value.strip()
+            if key == "ssh":
+                info["ssh"] = value
+            elif key in ("kiosk", "session"):
+                info[key] = value == "1"
+            elif key == "user":
+                info["user"] = value
+            elif key == "terminal":
+                info["terminal"] = None if value == "-" else value
+        info["available"] = True
         return info
 
     @staticmethod
@@ -1006,6 +1036,38 @@ async def system_action(request):
         return web.json_response({"ok": code == 0, "output": out.strip()})
     failed = await app.restart_services(action)
     return web.json_response({"ok": not failed, "output": "; ".join(failed)})
+
+
+@routes.get("/api/system/service")
+async def system_service(request):
+    """Service-Zugriff: {"available", "ssh": "on|off", "kiosk": bool, "session": bool, "user", "terminal"}."""
+    return web.json_response(await sp(request).service_status())
+
+
+@routes.post("/api/system/service")
+async def system_service_action(request):
+    """Service-Aktion am Display: {"action": "ssh-on|ssh-off|terminal|desktop|kiosk"} – ohne SSH ans System.
+
+    terminal öffnet ein Terminalfenster über der Oberfläche, desktop beendet die Vollbild-Oberfläche
+    (Desktop sichtbar), kiosk startet sie wieder; ssh-on/-off schaltet den SSH-Zugang.
+    """
+    app = sp(request)
+    data = await body(request)
+    action = str(data.get("action") or "")
+    if action not in SERVICE_ACTIONS:
+        raise web.HTTPBadRequest(text=f"Unbekannte Aktion: {action}")
+    if app.demo:
+        if action.startswith("ssh-"):
+            app.demo_service["ssh"] = action[4:]
+        elif action in ("desktop", "kiosk"):
+            app.demo_service["kiosk"] = action == "kiosk"
+        return web.json_response({"ok": True, "demo": True, "output": f"Demo: {action}",
+                                  "service": await app.service_status()})
+    if not os.access(SERVICE_SCRIPT, os.X_OK):
+        raise web.HTTPServiceUnavailable(text="Service-Zugriff nicht eingerichtet (scripts/service.sh fehlt)")
+    args = ["ssh", action[4:]] if action.startswith("ssh-") else [action]
+    code, out = await run("sudo", "-n", SERVICE_SCRIPT, *args, timeout=30)
+    return web.json_response({"ok": code == 0, "output": out.strip(), "service": await app.service_status()})
 
 
 @routes.post("/api/system/mode")

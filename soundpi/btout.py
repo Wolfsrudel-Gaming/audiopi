@@ -75,12 +75,20 @@ class BtOutputError(ValueError):
     """Fehler, dessen Text dem Nutzer gezeigt werden kann (deutsch)."""
 
 
-def sink_conf_text(card: str, bluetooth: bool) -> str:
-    """Inhalt der Include-Datei mit der dmix-Senke `soundpi_sink`."""
+def sink_conf_text(card: str, bluetooth: bool, capture: str = "") -> str:
+    """Inhalt der Include-Datei: dmix-Senke `soundpi_sink` und Aufnahmequelle `soundpi_capture`.
+
+    capture: Karte für die Aufnahme ("" = wie card, "none" = keine Aufnahme -> Stille).
+    """
     if bluetooth:
         body = 'pcm.soundpi_sink {\n    type hw\n    card "Loopback"\n    device 0\n    subdevice 2\n}\n'
     else:
         body = f'pcm.soundpi_sink {{\n    type hw\n    card "{card}"\n    device 0\n}}\n'
+    cap = capture or card
+    if cap == "none":
+        body += 'pcm.soundpi_capture {\n    type null\n}\n'
+    else:
+        body += f'pcm.soundpi_capture {{\n    type hw\n    card "{cap}"\n    device 0\n}}\n'
     return SINK_HEADER + body
 
 
@@ -105,6 +113,7 @@ class BtOutput:
         self.loop_format = str(b.get("loop_format", "") or "")   # leer = nach Betriebsart
         audio = app.cfg.get("audio", {}) or {}
         self.card = str(audio.get("card", "wm8960soundcard"))
+        self.capture = str(audio.get("capture_card", "") or "")
         self.sink_conf = Path(audio.get("sink_conf", SINK_FILE_DEFAULT))
         self._file = Path(app.cfg["general"]["data_dir"]) / STATE_FILE
 
@@ -181,10 +190,10 @@ class BtOutput:
         """Nach einem Absturz kann die Senke noch auf dem Loopback stehen – zurückdrehen."""
         try:
             if not self.sink_conf.exists():
-                write_atomic(self.sink_conf, sink_conf_text(self.card, False))
+                write_atomic(self.sink_conf, sink_conf_text(self.card, False, self.capture))
             elif "Loopback" in self.sink_conf.read_text(encoding="utf-8"):
                 log.warning("Senke stand noch auf Bluetooth ohne gemerktes Gerät – zurück auf %s", self.card)
-                write_atomic(self.sink_conf, sink_conf_text(self.card, False))
+                write_atomic(self.sink_conf, sink_conf_text(self.card, False, self.capture))
                 asyncio.create_task(self._restart_audio())
         except OSError as exc:
             log.warning("Senken-Datei %s: %s", self.sink_conf, exc)
@@ -426,7 +435,7 @@ class BtOutput:
             await self.app.dsp.set_output_override({"device": LOOP_PLAYBACK, "format": "S32_LE", "channels": 2})
         else:
             try:
-                write_atomic(self.sink_conf, sink_conf_text(self.card, True))
+                write_atomic(self.sink_conf, sink_conf_text(self.card, True, self.capture))
             except OSError as exc:
                 raise BtOutputError(f"Senken-Datei {self.sink_conf} nicht beschreibbar: {exc}") from exc
             await self._restart_audio()
@@ -437,7 +446,7 @@ class BtOutput:
         if mode == "dsp":
             await self.app.dsp.set_output_override(None)
         elif mode == "alsa":
-            write_atomic(self.sink_conf, sink_conf_text(self.card, False))
+            write_atomic(self.sink_conf, sink_conf_text(self.card, False, self.capture))
             await self._restart_audio()
 
     async def _deactivate(self) -> None:

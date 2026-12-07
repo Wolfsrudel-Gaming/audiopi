@@ -447,3 +447,18 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .krow.mod .toggle { flex: none; }
 .krow.mod .toggle:disabled { opacity: .4; }
 #mode-log { white-space: pre-wrap; max-height: 120px; overflow: auto; background: var(--panel); border-radius: 12px; padding: 8px 10px; margin: 8px 0 0; font-size: 12px; line-height: 1.4; }
+#svc-card .krow span:first-child { display: flex; flex-direction: column; gap: 2px; }
+#svc-card .krow small { font-weight: 400; font-size: 12px; color: var(--muted); }
+#svc-card .toggle { flex: none; }
+/* Netz: eigenes WLAN (Hotspot) */
+.hs-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--panel-2); }
+.hs-row .toggle:disabled { opacity: .4; }
+.hs-box { display: flex; gap: 14px; align-items: flex-start; margin-top: 8px; padding: 10px; border-radius: 16px; background: var(--panel); }
+.hs-box .hs-qr { width: 124px; height: 124px; flex: none; border-radius: 10px; background: #fff; padding: 4px; }
+.hs-box .hs-qr.hidden { display: none; }
+.hs-box .hs-text { flex: 1; min-width: 0; }
+.hs-box .hs-text p { margin: 2px 0; font-size: 14px; }
+.hs-box .hs-text p b { font-weight: 600; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.hs-box .hs-text p .muted { display: inline-block; min-width: 64px; }
+.hs-box .hs-text .actions.one { margin-top: 8px; }
+.hs-msg { color: var(--danger); font-weight: 600; }

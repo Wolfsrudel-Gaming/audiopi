@@ -117,6 +117,40 @@ Netzwerk → Gerät → „immer die gleiche IPv4-Adresse zuweisen“). Was der 
 zusätzlich einrichtet: Docker (Netzbrücke `docker0`, 172.17.0.0/16 – kollidiert nur, wenn das
 Heimnetz denselben Bereich nutzt) und Avahi (für `.local`-Namen).
 
+### Unterwegs ohne Router: eigenes WLAN (Hotspot)
+
+Auf Montage, im Auto oder auf der Baustelle gibt es kein Heimnetz. Dann spannt Soundpi ein
+**eigenes WLAN** auf: **System → Netz / WLAN → „Eigenes WLAN (Hotspot)“** einschalten. Die Karte
+zeigt Netzname, Passwort und einen **QR-Code** – mit der Handy-Kamera scannen, verbinden, dann
+`http://10.42.0.1:8080` im Browser öffnen (Pi = 10.42.0.1). Name und Passwort lassen sich am
+Display ändern; der Installer trägt beim ersten Lauf ein zufälliges Passwort in config.toml ein
+(`[network] hotspot_password`).
+
+Findet der Pi **90 s nach dem Start** weder WLAN noch Kabel (`hotspot_fallback = true`), schaltet er
+das eigene WLAN **von selbst** ein – so bleibt er auch ohne Router immer erreichbar. Solange der
+Hotspot läuft, ist das Heimnetz getrennt („Netze suchen“ gesperrt); ausschalten verbindet wieder.
+Im eigenen WLAN hat der Pi **kein Internet**: AirPlay und Bluetooth vom Handy gehen, Spotify Connect
+und Music Assistant nicht (dafür das Handy als Hotspot nutzen und den Pi damit verbinden).
+
+### Ohne HAT: Kopfhörerbuchse, USB-Karte oder nur Bluetooth
+
+Der Installer erkennt die Soundkarte selbst und trägt sie in `[audio] card` ein: WM8960-HAT,
+sonst eine USB-/I2S-Karte, sonst die Kopfhörerbuchse des Pi 4 (`Headphones`), sonst HDMI. Ist
+**gar keine** Karte da, läuft Soundpi trotzdem (Karte `Loopback`): der Ton geht dann nur über einen
+Bluetooth-Lautsprecher oder -Kopfhörer (System → Bluetooth → „Lautsprecher suchen“ → „Als Ausgang“).
+Karten ohne HAT-Regler bekommen den Software-Regler „Soundpi Master“; ohne Mikrofon-Eingang
+(`capture_card = "none"`) hört die Sprachsteuerung nichts, stört aber nicht. Steckt der HAT
+später, trägt das nächste Update ihn wieder ein.
+
+### Service-Zugriff ohne SSH
+
+Unter **System → Service / Zugriff**: **SSH-Zugang** ein-/ausschalten (Anmeldung mit Benutzer und
+Passwort des Pi, die Karte zeigt `ssh <benutzer>@<hostname>.local`), **Terminal öffnen** (ein
+Terminalfenster über der Oberfläche, am Display bedienbar), **Desktop zeigen** (beendet die
+Vollbild-Oberfläche; zurück über das Symbol „Soundpi“ auf dem Desktop oder vom Handy aus über
+„Oberfläche starten“). Raspberry Pi OS bleibt die Grundlage (Kernel, Treiber, Desktop) – Soundpi ist
+die Oberfläche, die beim Start sofort erscheint und von der aus alles erreichbar ist.
+
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 
 Das 64-bit-Raspberry-Pi-OS-Image startet auf Pi 4 und Pi 5 gleichermaßen; der Datenträger
@@ -310,13 +344,19 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 
 | Problem | Prüfen |
 |---|---|
-| Kein Ton | `aplay -l` zeigt `wm8960soundcard`? Sonst Overlay in config.txt + Neustart. Dann `/opt/soundpi/scripts/audio-test.sh` |
+| Kein Ton | `aplay -l` zeigt `wm8960soundcard`? Sonst Overlay in config.txt + Neustart. Ohne HAT: `[audio] card` in config.toml (Installer trägt die erkannte Karte ein) oder Bluetooth-Lautsprecher als Ausgang. Dann `/opt/soundpi/scripts/audio-test.sh` |
+| Oberfläche vom Handy nicht erreichbar | `[general] http_host = "0.0.0.0"` in config.toml (der Installer stellt die alte Vorgabe 127.0.0.1 um), `sudo systemctl restart soundpi-core`, Adresse unter System → Status („Vom Handy“) |
+| Scrollen mit dem Finger geht nicht | Kiosk startet Chromium mit `--simulate-touch-screen-with-mouse` (Display meldet sich als Maus); dazu scrollt die Oberfläche beim Ziehen selbst. Nach einem Update: Oberfläche neu starten (System → Service) |
+| Terminal/Desktop vom Display geht nicht | `sudo /opt/soundpi/scripts/service.sh status`; braucht die Desktop-Sitzung des Benutzers aus install.conf (`TARGET_USER`) und ein Terminalprogramm (`lxterminal`) |
 | Ton nur leise | `alsamixer -c wm8960soundcard`: „Speaker“/„Headphone“ hoch, oder `sudo /opt/soundpi/scripts/mixer-setup.sh` |
 | Weckwort reagiert schlecht | Mikro-Pegel in `alsamixer` (Capture), `wake_threshold` in config.toml anpassen |
 | Display bleibt schwarz/Browser fehlt | `journalctl -u soundpi-core -n 50`; Kiosk-Start: `~/.config/autostart/soundpi-kiosk.desktop` |
 | Gelbes Blitz-Symbol / Aussetzer | `vcgencmd get_throttled` ≠ `0x0` → Display separat mit 5 V versorgen |
 | Streaming-Ansicht leer / „nicht verbunden“ | `systemctl status soundpi-music-assistant soundpi-squeezelite`; Token neu: `sudo /opt/soundpi/scripts/ma-setup.sh` |
 | Tidal Connect taucht nicht auf | `journalctl -u soundpi-tidal-connect -n 50` (inoffiziell – kann durch Tidal-Änderungen ausfallen) |
+| WLAN verbinden schlägt fehl | Meldung bleibt in der Netz-Karte stehen (Passwort? Reichweite?); `sudo /opt/soundpi/scripts/wifi.sh status`; `journalctl -u NetworkManager -n 30` |
+| Eigenes WLAN startet nicht | `dpkg -l dnsmasq-base` (NetworkManager braucht es für den Hotspot), `nmcli connection show soundpi-hotspot`, `journalctl -u NetworkManager -n 30`; Heimnetz kommt nach „aus“ nicht zurück → `nmcli device set wlan0 autoconnect yes` |
+| Kopfhörer und Handy gleichzeitig per Bluetooth | Zweiten Adapter (USB-Stick) einstecken: Handy läuft über das interne Modul, Kopfhörer/Lautsprecher über den Stick (System → Bluetooth zeigt die Zuordnung); `[bluetooth] adapter` legt das Hauptmodul fest |
 | Bluetooth-Ton stockt | WLAN und Bluetooth teilen sich die Antenne des Pi 4 – 5-GHz-WLAN nutzen oder Abstand verringern |
 | Bluetooth-Lautsprecher wird nicht gefunden | Lautsprecher in den Kopplungsmodus (meist Bluetooth-Taste halten); `bluetoothctl scan on` zeigt ihn? Danach „Lautsprecher suchen“ erneut |
 | Ton am Bluetooth-Lautsprecher setzt aus | `[bluetooth] loop_opts = "-t 400000"` in config.toml (größerer Puffer), Abstand verringern, 5-GHz-WLAN |

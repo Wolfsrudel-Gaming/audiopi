@@ -21,4 +21,6 @@ Cmnd_Alias SOUNDPI_UPDATE = \
 Cmnd_Alias SOUNDPI_WIFI = /opt/soundpi/scripts/wifi.sh
 # Betriebsart am Display wechseln (home/car/case/satellite/full): startet install.sh --update im Hintergrund
 Cmnd_Alias SOUNDPI_MODE = /opt/soundpi/scripts/mode.sh
-soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, SOUNDPI_UPDATE, SOUNDPI_WIFI, SOUNDPI_MODE, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+# Service-Zugriff am Display: SSH an/aus, Terminal/Desktop/Oberfläche in der Desktop-Sitzung
+Cmnd_Alias SOUNDPI_SERVICE = /opt/soundpi/scripts/service.sh
+soundpi ALL=(root) NOPASSWD: SOUNDPI_RESTART, SOUNDPI_UPDATE, SOUNDPI_WIFI, SOUNDPI_MODE, SOUNDPI_SERVICE, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

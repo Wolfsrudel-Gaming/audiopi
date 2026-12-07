@@ -12,6 +12,11 @@
 #    stop      Mixxx beenden
 #    setup     nur die Einstellungen anlegen/ergänzen (ohne Start)
 #
+#  Übertragung an Soundpi (Beamer zeigt Titel + echte Pegel): steht auf stdin eine Zeile
+#  "broadcast <port> <passwort>", schreibt setup/start das Mixxx-Profil ~/.mixxx/broadcast_profiles/
+#  Soundpi.bcp.xml (Icecast 2, 127.0.0.1:<port>/dj/stream, Ogg Vorbis 128 kbit/s, Titel dynamisch).
+#  Einschalten muss man die Live-Übertragung in Mixxx selbst (Optionen → Live-Übertragung, Strg+L).
+#
 #  Die Mixxx-Einstellungen liegen beim Desktop-Benutzer in ~/.mixxx. Vorhandene Dateien werden nicht
 #  überschrieben – nur fehlende Einträge ergänzt. Rückgabe: 0 = ok, 1 = nicht möglich, 2 = Aufruf abgelehnt.
 # =============================================================================
@@ -138,8 +143,59 @@ write_setup() {
       echo '</SoundManagerConfig>'
     } >"$MIXXX_DIR/soundconfig.xml"
   fi
+  write_broadcast
   chown -R "$USER_NAME" "$MIXXX_DIR"
-  echo "Einstellungen in $MIXXX_DIR (Audio: ${card:--}, Controller: $midi, Mapping: $map)"
+  echo "Einstellungen in $MIXXX_DIR (Audio: ${card:--}, Controller: $midi, Mapping: $map${BC_PORT:+, Übertragung :$BC_PORT})"
+}
+# Soundpi-Empfänger für die Live-Übertragung (Stichwort + Port + Passwort kommen auf stdin, nie als Argument)
+BC_PORT="" BC_PW=""
+read_broadcast() {
+  local tag
+  [ -t 0 ] && return 0
+  IFS=' ' read -r -t 2 tag BC_PORT BC_PW || true
+  [ "$tag" = "broadcast" ] && [ -n "$BC_PORT" ] && [ -n "$BC_PW" ] || { BC_PORT=""; BC_PW=""; }
+  return 0
+}
+write_broadcast() {
+  [ -n "$BC_PORT" ] || return 0
+  mkdir -p "$MIXXX_DIR/broadcast_profiles"
+  cat >"$MIXXX_DIR/broadcast_profiles/Soundpi.bcp.xml" <<EOF2
+<!DOCTYPE broadcastprofile>
+<BroadcastProfile>
+    <ProfileName>Soundpi</ProfileName>
+    <SecureCredentialsStorage>0</SecureCredentialsStorage>
+    <Enabled>1</Enabled>
+    <Host>127.0.0.1</Host>
+    <Port>$BC_PORT</Port>
+    <Servertype>Icecast2</Servertype>
+    <Login>source</Login>
+    <Password>$BC_PW</Password>
+    <EnableReconnect>1</EnableReconnect>
+    <ReconnectPeriod>5</ReconnectPeriod>
+    <LimitReconnects>0</LimitReconnects>
+    <MaximumRetries>10</MaximumRetries>
+    <NoDelayFirstReconnect>1</NoDelayFirstReconnect>
+    <ReconnectFirstDelay>0</ReconnectFirstDelay>
+    <Mountpoint>/dj/stream</Mountpoint>
+    <StreamName>Soundpi DJ</StreamName>
+    <StreamDesc>Mixxx an den Soundpi-Beamer</StreamDesc>
+    <StreamGenre>Live Mix</StreamGenre>
+    <StreamPublic>0</StreamPublic>
+    <StreamWebsite></StreamWebsite>
+    <StreamIRC></StreamIRC>
+    <StreamAIM></StreamAIM>
+    <StreamICQ></StreamICQ>
+    <Format>OGG</Format>
+    <Bitrate>128</Bitrate>
+    <Channels>2</Channels>
+    <EnableMetadata>0</EnableMetadata>
+    <MetadataCharset></MetadataCharset>
+    <CustomArtist></CustomArtist>
+    <CustomTitle></CustomTitle>
+    <MetadataFormat>\$artist - \$title</MetadataFormat>
+    <OggDynamicUpdate>1</OggDynamicUpdate>
+</BroadcastProfile>
+EOF2
 }
 
 case "$VERB" in
@@ -156,15 +212,18 @@ case "$VERB" in
     echo "music=$MUSIC_DIR"
     echo "user=$USER_NAME"
     echo "configured=$( [ -f "$MIXXX_DIR/soundconfig.xml" ] && echo 1 || echo 0)"
+    echo "broadcast=$( [ -f "$MIXXX_DIR/broadcast_profiles/Soundpi.bcp.xml" ] && echo 1 || echo 0)"
     ;;
   setup)
     command -v mixxx >/dev/null 2>&1 || { echo "Mixxx ist nicht installiert (Baustein DJ-Modus dazuschalten)" >&2; exit 1; }
+    read_broadcast
     write_setup
     ;;
   start)
     command -v mixxx >/dev/null 2>&1 || { echo "Mixxx ist nicht installiert (Baustein DJ-Modus dazuschalten)" >&2; exit 1; }
     has_session || { echo "Keine Desktop-Sitzung – Mixxx läuft nur am Display" >&2; exit 1; }
     if mixxx_running; then echo "Mixxx läuft schon"; exit 0; fi
+    read_broadcast
     write_setup >/dev/null
     as_user mixxx -f
     echo "Mixxx startet im Vollbild – Beenden bringt die Oberfläche zurück"

@@ -134,6 +134,9 @@ DEFAULTS: dict = {
     "dj": {
         "enabled": False,
         "music_dir": "/srv/soundpi/music",
+        "stream_port": 8097,      # Mixxx-Übertragung (Icecast-kompatibel) an den Beamer; 0 = freier Port
+        "stream_host": "0.0.0.0",
+        "stream_always": False,   # Empfänger auch ohne Baustein DJ-Modus starten (Mixxx auf einem Laptop)
     },
     # Betrieb im Auto: Zündung, Verstärker-Freigabe, Lenkstock-Fernbedienung, Fahrsperre.
     # Die GPIOs bedient der eigene Dienst soundpi-car (System-Python + lgpio).

@@ -175,6 +175,17 @@ Verstärker), Kopfhörer an den Controller. **Streaming-Dienste gehen in Mixxx n
 Mixxx spielt Dateien. Wer mit dem **Tidal-DJ-Abo** auflegen will, nutzt Serato/VirtualDJ am Laptop und
 den Koffer als Anlage – siehe [docs/dj](docs/dj/README.md).
 
+**Übertragung an den Beamer:** Mixxx kann seinen Mix per „Live-Übertragung“ (Icecast 2) an Soundpi
+schicken – dann zeigt der Beamer den laufenden Titel aus Mixxx und **echte Pegel** (Beat, BPM) statt
+des festen Takts. Soundpi startet dafür einen kleinen Icecast-kompatiblen Empfänger auf Port `8097`
+(`[dj] stream_port`, Mount `/dj/stream`, Login `source`, Passwort steht in der DJ-Karte). Beim ersten
+Start legt `dj.sh` in Mixxx das Profil „Soundpi“ an (`~/.mixxx/broadcast_profiles/Soundpi.bcp.xml`,
+Ogg Vorbis 128 kbit/s, Titel dynamisch); einschalten muss man die Übertragung in Mixxx einmal selbst
+(**Optionen → Live-Übertragung**, Strg+L – Mixxx merkt es sich). Läuft Mixxx auf einem **Laptop im
+WLAN**, trägt man die Adresse aus der Karte in Mixxx ein; mit **Über die Anlage spielen** gibt der Pi
+den Mix zusätzlich über seine Anlage aus (`aplay -D music`, ca. 0,5–1 s Verzögerung, Vorhören bleibt am
+Laptop). Läuft Mixxx auf dem Pi selbst, bleibt die Wiedergabe aus (der Ton kommt vom Controller).
+
 ### BPM, Tonart und passende Titel (Analyse am PC)
 
 Der Pi rechnet nichts nach – die Analyse läuft zuhause am PC und wandert als **Sidecar-Datei** neben

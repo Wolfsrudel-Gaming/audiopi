@@ -570,6 +570,13 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .dj-steps > div > i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 13px; background: var(--line); color: var(--muted); }
 .dj-steps > div.ok > i { background: var(--accent); color: var(--accent-ink); }
 .dj-steps > div.bad > i { background: rgba(251, 191, 36, .25); color: var(--warn); }
+.dj-stream { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); }
+.dj-stream-head { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.dj-stream-head .pill { margin-left: auto; }
+.dj-cred { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; font-size: 14px; margin: 6px 0; }
+.dj-cred small { display: block; color: var(--muted); font-size: 12px; }
+.dj-cred code { font-size: 14px; }
+.dj-stream .btn.on { background: var(--accent); color: var(--accent-ink); }
 .dj-steps > div b { display: block; }
 .dj-steps > div small { color: var(--muted); }
 

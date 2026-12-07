@@ -50,6 +50,8 @@ from .wishes import Wishes
 from .wishes import routes as wishes_routes
 from .party import Party
 from .party import routes as party_routes
+from .djstream import DjStream
+from .djstream import routes as djstream_routes
 from .compare import Compare
 from .compare import routes as compare_routes
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
@@ -117,6 +119,7 @@ class Soundpi:
         self.wishes = Wishes(self)    # Wunschbox für Gäste (/wish)
         self.party = Party(self)      # Party-Modus: Beamer + Auto-DJ + Wunschbox mit einem Schalter
         self.compare = Compare(self)  # Streaming-Liste gegen die Bibliothek abgleichen, Einkaufsliste
+        self.djstream = DjStream(self)  # Mixxx-Übertragung (Icecast-kompatibel): Titel, Pegel, Laptop-Mix
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -193,12 +196,14 @@ class Soundpi:
             await self.car.start()
         self._busy_task = asyncio.create_task(self._busy_watch())
         self.sidecar.start()
+        await self.djstream.start()
         log.info("Soundpi %s bereit auf http://%s:%s", __version__,
                  self.cfg["general"]["http_host"], self.cfg["general"]["http_port"])
 
     async def cleanup(self, app: web.Application) -> None:
         self._save_state()
         await self.screen.close()
+        await self.djstream.close()
         await self.sidecar.stop()
         if self.car:
             await self.car.stop()
@@ -270,7 +275,7 @@ class Soundpi:
             "listen": not self.mic_muted and self.kids.listening_allowed() and not self.in_call,
             "call": self.handsfree.snapshot() if self.handsfree else None,
             "bt_output": self.btout.snapshot() if self.btout else None,
-            "dj": self.dj.snapshot(),
+            "dj": {**self.dj.snapshot(), "stream": self.djstream.brief()},
             "screen": self.screen.brief(),
             "autodj": self.sidecar.autodj_snapshot(),
             "wishes": self.wishes.brief(),
@@ -1341,6 +1346,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(wishes_routes)
     app.add_routes(party_routes)
     app.add_routes(compare_routes)
+    app.add_routes(djstream_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

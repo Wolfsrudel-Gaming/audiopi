@@ -132,7 +132,8 @@ class Screen:
 
     def _dj_running(self) -> bool:
         dj = getattr(self.app, "dj", None)
-        return bool(dj and dj.snapshot().get("running"))
+        stream = getattr(self.app, "djstream", None)
+        return bool(dj and dj.snapshot().get("running")) or bool(stream and stream.connected)
 
     def brief(self) -> dict:
         """Für jede Zustandsmeldung (ohne Dateizugriffe): Einstellungen + gültige Ankündigung."""
@@ -168,6 +169,11 @@ class Screen:
         if playing and now.get("elapsed_at"):
             elapsed += time.time() - float(now["elapsed_at"])
         dj = False
+        stream = getattr(self.app, "djstream", None)
+        live = stream.levels() if stream else None
+        if live and not playing:
+            # Mixxx überträgt seinen Mix: echte Pegel, Beat und BPM aus dem dekodierten Stream
+            return {**live, "playing": True, "dj": True, "t": time.time() - (stream.since or time.time())}
         if not playing and self._dj_running():
             # Mixxx legt auf: Soundpi hört nichts (außer über den Klangprozessor) – Visualisierung läuft im festen Takt
             dj, playing, bpm, elapsed = True, True, DJ_BPM, time.time() % 3600

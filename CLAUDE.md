@@ -123,7 +123,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
-│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox), party.py (Party-Modus), compare.py (Abgleich)
+│                          #   dj.py (Mixxx), djstream.py (Mixxx-Übertragung → Beamer), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox), party.py (Party-Modus), compare.py (Abgleich)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
 │                          #   screen.* Beamer/Party-Bild (/screen), wish.html Gäste-Wunschbox (/wish)
@@ -232,6 +232,18 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `music`). `start` = `mixxx -f` in der Desktop-Sitzung (runuser + Wayland-Umgebung wie service.sh), Soundpi
   pausiert vorher. API `GET/POST /api/dj` (`start|stop|setup`), `state.dj`, Karte System → DJ-Modus.
   Streaming-Dienste gehen in Mixxx nicht; Tidal-DJ-Abo nur mit Serato/VirtualDJ am Laptop (docs/dj).
+- **Mixxx-Übertragung** (`soundpi/djstream.py`): eigener asyncio-Server (kein aiohttp – libshout schickt `PUT`/`SOURCE`
+  ohne Content-Length) auf `[dj] stream_port` 8097, Mount `/dj/stream`, Basic-Auth `source:<data_dir/dj-stream.json>`,
+  `Expect: 100-continue` → `100 Continue`, sonst `200 OK`; Titel über `GET /admin/metadata?mode=updinfo&song=…`
+  (+`artist`/`title` bei Ogg dynamisch) wie Icecast. ffmpeg (`-probesize 65536 -analyzeduration 0 … -f s16le -ac 2
+  -ar 48000`) → `Analyzer` (RMS/Spitze 80 ms mit Nachlauf, Onset-Beat, BPM per Autokorrelation 6 s, Blöcke 20 ms);
+  `levels()` → `Screen.levels()` liefert `source="stream"`, `dj=True`; `Screen._dj_running()` auch bei verbundenem
+  Stream. `play` (POST `/api/dj/stream`) → PCM zusätzlich an `aplay -D music` (Soundpi pausiert vorher; nie, wenn Mixxx
+  lokal läuft). `state.dj.stream = brief()`; Beamer zeigt Titel/Interpret/„live vom DJ“; DJ-Karte `#dj-stream` mit
+  Zugangsdaten. `dj.sh setup|start` liest `broadcast <port> <pw>` von stdin (dj.py gibt es mit) und schreibt
+  `~/.mixxx/broadcast_profiles/Soundpi.bcp.xml` (Icecast2, OGG 128, `$artist - $title`, OggDynamicUpdate); `status`
+  meldet `broadcast=1|0`. Einschalten in Mixxx: Optionen → Live-Übertragung (Strg+L). Installer `--dj` zieht ffmpeg +
+  alsa-utils nach. Server schließt offene Verbindungen in `close()` (sonst hängt `wait_closed()` unter 3.12+).
 - **Sidecars / PC-Analyse** (`scripts/pc/analyse.py`, `soundpi/sidecar.py`): `<Titel>.soundpi.json` neben der Musikdatei
   (Endung ersetzt), Felder `bpm, bpm_confidence, beat_offset, key (A-Moll), key_en, camelot (8A), lufs, peak_db, gain_db,
   intro_end, outro_start, waveform[240], energy[], tags, stems{dir,files}`. Analyse nur numpy + ffmpeg (Onset-Fluss →
@@ -458,6 +470,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Feinschliff: Wünsche hinter „Danach“ mit Gastname, Sprachbefehle Wunschbox auf/zu + „nächsten Wunsch einreihen“,
       Beamer passt Canvas-Breite an die Bildrate an, Bildschirmfotos der neuen Ansichten im README (2026-12-07; pytest,
       Beamer + Touch in Chromium)
+- [x] Mixxx-Übertragung an den Beamer (Icecast-kompatibler Empfänger, Titel aus Mixxx, echte Pegel/Beat/BPM per ffmpeg,
+      Laptop-Mix über die Anlage per aplay, Mixxx-Profil aus dj.sh) (2026-12-07; pytest mit echtem Ogg-Stream + ffmpeg
+      und aplay-Attrappe, Beamer/Display in Chromium mit Live-Stream). Offen auf echter Hardware: libshout PUT/SOURCE
+      von Mixxx 2.5, Verzögerung aplay, Strg+L merkt sich Mixxx?
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

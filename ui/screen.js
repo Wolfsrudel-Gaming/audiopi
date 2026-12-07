@@ -68,13 +68,15 @@ function applyState() {
   document.body.dataset.mode = mode;
   document.body.dataset.calm = kidsCalm() ? "1" : "";
   // Cover/Titel
-  $("#title").textContent = n.title || (n.source ? (n.label || n.source) : "Soundpi");
-  $("#artist").textContent = n.artist || "";
-  $("#album").textContent = n.album || "";
+  const ds = S.dj && S.dj.stream && S.dj.stream.connected && !playing() ? S.dj.stream : null;
+  $("#title").textContent = ds ? (ds.title || "DJ legt auf") : (n.title || (n.source ? (n.label || n.source) : "Soundpi"));
+  $("#artist").textContent = ds ? (ds.artist || "") : (n.artist || "");
+  $("#album").textContent = ds ? "Mixxx" : (n.album || "");
   $("#corner-src").textContent = n.label || (djRunning() ? "DJ" : "");
-  $("#djstrip").classList.toggle("hidden", !(djRunning() && !playing()));
+  $("#djstrip").classList.toggle("hidden", !(djRunning() && !playing()) || !!(ds && ds.title));
+  $("#corner-dj").textContent = ds && ds.bpm ? `${Math.round(ds.bpm)} BPM · live` : "";
   renderWishbox();
-  $("#corner-dj").textContent = n.analysed && n.bpm ? `${Math.round(n.bpm)} BPM${n.camelot ? ` · ${n.camelot}` : ""}` : "";
+  if (!ds) $("#corner-dj").textContent = n.analysed && n.bpm ? `${Math.round(n.bpm)} BPM${n.camelot ? ` · ${n.camelot}` : ""}` : "";
   const img = $("#cover"), fb = $("#cover-fallback");
   if (n.cover) {
     if (coverLoaded !== n.cover) { coverLoaded = n.cover; img.src = n.cover; $("#bg").style.backgroundImage = `url("${n.cover.replace(/"/g, "%22")}")`; }
@@ -246,7 +248,9 @@ function draw() {
   const cover = $("#cover-wrap") || document.querySelector(".cover-wrap");
   if (cover && !$("#now").classList.contains("hidden")) cover.style.transform = `scale(${1 + beat * 0.035 + rms * 0.01})`;
   if (lyrics.synced.length) applyLyricsLine();
-  const n = now(); if (n.duration) { $("#progress").style.width = `${Math.min(100, elapsed() / n.duration * 100)}%`; $("#times").textContent = `${fmt(elapsed())} / ${fmt(n.duration)}`; }
+  const n = now(), ds = S && S.dj && S.dj.stream && S.dj.stream.connected && !playing();
+  if (ds) { $("#progress").style.width = "0%"; $("#times").textContent = S.dj.stream.title ? "live vom DJ" : ""; }
+  else if (n.duration) { $("#progress").style.width = `${Math.min(100, elapsed() / n.duration * 100)}%`; $("#times").textContent = `${fmt(elapsed())} / ${fmt(n.duration)}`; }
   if ((t | 0) !== draw.lastSec) { draw.lastSec = t | 0; $("#clock").textContent = clockText(); $("#date").textContent = new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }); if (SC && SC.clock && mode !== "clock") $("#corner-clock").textContent = clockText(); }
 }
 function drawBars(w, h, c1, c2) {

@@ -46,6 +46,8 @@ server = ""
 [dj]
 enabled = false
 music_dir = "/srv/soundpi/music"
+# Empfänger für die Live-Übertragung von Mixxx (Icecast 2, Mount /dj/stream): Beamer zeigt Titel + echte Pegel
+stream_port = 8097
 
 [bluetooth]
 enabled = true

@@ -310,6 +310,8 @@ if [ "$DJ" = 1 ]; then
   # Mixxx (Trixie 2.5, Bookworm 2.3) – eigener Schritt, damit ein fehlendes Paket nicht alles stoppt
   if command -v mixxx >/dev/null 2>&1 || apt-get install -y -qq mixxx; then ok "Mixxx installiert ($(mixxx --version 2>/dev/null | head -n 1 || echo '?'))"
   else warn "Mixxx ließ sich nicht installieren (Paket 'mixxx' fehlt in den Quellen?) – DJ-Modus ohne Programm"; fi
+  # Übertragung Mixxx → Beamer: ffmpeg dekodiert den Stream (Pegel), aplay spielt einen Laptop-Mix über die Anlage
+  apt-get install -y -qq --no-install-recommends ffmpeg alsa-utils >/dev/null 2>&1 || warn "ffmpeg/alsa-utils fehlen – Mixxx-Übertragung nur mit Titel, ohne Pegel"
 fi
 
 # --- 1b. Soundkarte erkennen ------------------------------------------------------------

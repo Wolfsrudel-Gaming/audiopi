@@ -93,6 +93,15 @@ def test_dj_sh_setup_writes_mixxx_config_once(fake_dj):
     run_dj(fake_dj, "setup")
     assert (tmp / "mixxx" / "mixxx.cfg").read_text().count("Directory /srv/soundpi/music") == 1
     assert (tmp / "mixxx" / "soundconfig.xml").read_text() == "<SoundManagerConfig api=\"ALSA\"/>"
+    assert "broadcast=0" in run_dj(fake_dj, "status")[1]
+    # Übertragungsprofil nur mit Zugangsdaten auf stdin (nie als Argument)
+    r = subprocess.run(["bash", str(script), "setup"], env=env, capture_output=True, text=True, input="broadcast 8097 abcd1234\n")
+    assert r.returncode == 0 and "Übertragung :8097" in r.stdout
+    prof = (tmp / "mixxx" / "broadcast_profiles" / "Soundpi.bcp.xml").read_text()
+    assert "<Servertype>Icecast2</Servertype>" in prof and "<Port>8097</Port>" in prof and "<Password>abcd1234</Password>" in prof
+    assert "<Mountpoint>/dj/stream</Mountpoint>" in prof and "<Format>OGG</Format>" in prof
+    assert "<MetadataFormat>$artist - $title</MetadataFormat>" in prof and "<OggDynamicUpdate>1</OggDynamicUpdate>" in prof
+    assert "broadcast=1" in run_dj(fake_dj, "status")[1]
 
 
 def test_dj_sh_setup_without_controller_uses_soundpi_output(fake_dj):

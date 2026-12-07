@@ -24,7 +24,7 @@ DEMO = {"installed": True, "version": "2.5.0", "running": False, "session": True
         "controller": "Mixtrack Platinum FX", "card": "PlatinumFX",
         "midi": "Mixtrack Platinum FX: Mixtrack Platinum FX MIDI 1",
         "mapping": "Numark Mixtrack Platinum FX.midi.xml", "music": "/srv/soundpi/music", "user": "pi",
-        "configured": True}
+        "configured": True, "broadcast": True}
 
 
 class Dj:
@@ -45,7 +45,7 @@ class Dj:
         info = {"available": False, "enabled": self.enabled, "installed": False, "version": "", "running": False,
                 "session": None, "controller": None, "card": None, "midi": None, "mapping": None,
                 "music": self.cfg.get("music_dir") or "/srv/soundpi/music", "user": None, "configured": False,
-                "since": self.started_at}
+                "broadcast": False, "since": self.started_at}
         if self.demo:
             d = dict(self.demo_state)
             return {**info, **d, "available": True, "since": self.started_at}
@@ -62,7 +62,7 @@ class Dj:
                 continue
             key, value = line.split("=", 1)
             key, value = key.strip(), value.strip()
-            if key in ("installed", "running", "session", "configured"):
+            if key in ("installed", "running", "session", "configured", "broadcast"):
                 info[key] = value == "1"
             elif key in ("controller", "card", "midi", "mapping"):
                 info[key] = None if value in ("", "-") else value
@@ -100,7 +100,13 @@ class Dj:
                 await self.app.player.command("pause")   # Mixxx bekommt die Anlage
             except Exception as exc:   # pragma: no cover - Player ohne Quelle
                 log.debug("pause vor Mixxx: %s", exc)
-        code, out = await run("sudo", "-n", DJ_SCRIPT, action, timeout=30)
+        stdin = None
+        if action in ("start", "setup"):
+            # Zugangsdaten für die Live-Übertragung an den Beamer-Empfänger (soundpi/djstream.py) – über stdin
+            stream = getattr(self.app, "djstream", None)
+            if stream and stream.server:
+                stdin = f"broadcast {stream.port} {stream.password}\n".encode()
+        code, out = await run("sudo", "-n", DJ_SCRIPT, action, stdin=stdin, timeout=30)
         self._cache = None
         if action == "start" and code == 0:
             self.started_at = time.time()

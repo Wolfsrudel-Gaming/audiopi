@@ -118,6 +118,9 @@ function applyState(st) {
   renderKids();
   renderNet();
   if (st.dj && prev && prev.dj && prev.dj.running !== st.dj.running && view === "system") loadDj();
+  else if (st.dj && st.dj.stream && prev && prev.dj && prev.dj.stream && view === "system"
+           && (prev.dj.stream.connected !== st.dj.stream.connected || prev.dj.stream.title !== st.dj.stream.title
+               || prev.dj.stream.playing !== st.dj.stream.playing)) loadDjStream();
   $("#mic").classList.toggle("muted", st.mic_muted);
   setIcon($("#mic"), st.mic_muted ? "micoff" : "mic");
   $("#mic-off-chip").classList.toggle("hidden", !st.mic_muted);
@@ -1059,6 +1062,7 @@ function initScreen() {
 
 /* --- DJ-Modus (System): Mixxx mit USB-Controller starten -------------------------------- */
 let dj = null;
+let djStream = null;
 function renderDj() {
   const card = $("#dj-card");
   const on = dj && (dj.enabled || dj.running);
@@ -1084,9 +1088,32 @@ function renderDj() {
   $("#dj-note").textContent = dj.card ? "Master-Ausgang des Controllers an den Verstärker bzw. Live-Eingang des Koffers; Kopfhörer an den Controller. Beim ersten Start: Musikordner bestätigen, danach merkt sich Mixxx alles."
     : "Ohne Controller-Audio spielt Mixxx über die Soundpi-Anlage; Vorhören mit Kopfhörer geht dann nicht.";
 }
+function renderDjStream() {
+  const st = djStream, box = $("#dj-stream");
+  box.classList.toggle("hidden", !st || !st.listening);
+  if (!st || !st.listening) return;
+  const song = st.title ? `${st.artist ? st.artist + " – " : ""}${st.title}` : "";
+  $("#dj-stream-state").textContent = st.connected ? (st.live ? `läuft · ${st.bpm ? Math.round(st.bpm) + " BPM" : "Pegel live"}` : "verbunden") : "wartet";
+  $("#dj-stream-state").className = "pill" + (st.connected ? " on" : "");
+  $("#dj-stream-info").textContent = st.connected
+    ? `Mixxx sendet seinen Mix${st.peer && st.peer !== "127.0.0.1" ? ` von ${st.peer}` : ""}${song ? ` – gerade: ${song}` : ""}. Der Beamer zeigt Titel und echte Pegel${st.playing ? ", die Anlage spielt den Mix" : ""}.`
+    : `Mixxx (auf dem Pi oder einem Laptop im WLAN) kann seinen Mix hierher senden: Beamer mit Titel und echten Pegeln${st.aplay ? ", auf Wunsch Wiedergabe über die Anlage" : ""}. In Mixxx: Einstellungen → Live-Übertragung, Profil „Soundpi“ (wird beim Start angelegt), dann Optionen → Live-Übertragung (Strg+L).${st.ffmpeg ? "" : " ffmpeg fehlt: nur Titel, keine Pegel."}`;
+  $("#dj-cred").innerHTML = [["Server (Icecast 2)", st.url ? st.url.replace(/\/dj\/stream$/, "") : `Port ${st.port}`], ["Mount", st.mount], ["Login / Passwort", `${st.login} / ${st.password}`]]
+    .map(([k, v]) => `<div><small>${k}</small><code>${esc(v)}</code></div>`).join("");
+  const b = $("#dj-stream-play");
+  b.classList.toggle("on", !!st.play);
+  b.classList.toggle("hidden", !st.aplay);
+  b.querySelector("span").textContent = st.play ? "Spielt über die Anlage" : "Über die Anlage spielen";
+  b.title = "Nur für Mixxx auf einem Laptop – läuft Mixxx hier am Pi, bleibt die Wiedergabe aus (Audio kommt vom Controller).";
+}
+async function loadDjStream() {
+  try { djStream = await api("/api/dj/stream"); } catch (e) { djStream = null; }
+  renderDjStream();
+}
 async function loadDj() {
   try { dj = await api("/api/dj"); } catch (e) { dj = null; }
   renderDj();
+  await loadDjStream();
 }
 async function djAction(action, text) {
   if (text && !(await confirmDialog(text))) return;
@@ -1098,6 +1125,11 @@ function initDj() {
   $("#dj-start").onclick = safe(() => djAction("start", "Mixxx im Vollbild starten? Die Soundpi-Wiedergabe pausiert; zurück zur Oberfläche über „Mixxx beenden“ (auch vom Handy aus) oder Mixxx schließen."));
   $("#dj-stop").onclick = safe(() => djAction("stop", "Mixxx beenden?"));
   $("#dj-refresh").onclick = safe(loadDj);
+  $("#dj-stream-play").onclick = safe(async () => {
+    djStream = await api("/api/dj/stream", { play: !(djStream && djStream.play) });
+    renderDjStream();
+    toast(djStream.play ? "Laptop-Mix läuft über die Anlage, sobald Mixxx sendet" : "Wiedergabe des Mixes aus");
+  });
 }
 
 /* --- Scrollen mit Maus-artigen Touch-Displays: Ziehen in Listen/Karten scrollt ----------- */

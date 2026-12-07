@@ -98,28 +98,33 @@ Streaming-Ansicht.
 Optionen: **A** nur Streaming + Warteschlange (keine Änderung nötig), **B** Abgleich Tidal-Playlist ↔
 Bibliothek am Display, **C** Einkaufsliste exportieren (fehlende Titel als Textdatei fürs Kaufen am PC).
 
-## 4. Zweites Modul für den Beamer
+## 4. Zweites Modul für den Beamer – umgesetzt
 
-Ziel: Bild zum Ton – Cover und Titel groß, Texte (Lyrics), Visualisierung, später Fotos/Videos zur Feier.
+Seite `/screen` (jeder Soundpi liefert sie), Steuerung über **System → Beamer / Party-Bild**:
 
-| Option | Aufbau | Bewertung |
-|---|---|---|
-| A: **zweiter HDMI-Ausgang des Zentral-Pi** | Pi 4/5 haben zwei Micro-HDMI; zweites Chromium-Fenster im Kiosk auf Ausgang 1 mit Seite `/screen` | Billigste Lösung (nur Kabel). Pi 4 hat mit Display + Beamer + Streaming wenig Luft; Pi 5 im Koffer schafft es. Bild hängt am Pi, HDMI-Kabel bis zum Beamer (max. ~10 m, sonst HDMI-über-Netz). |
-| B: **eigener Beamer-Pi** (Pi 4 aus dem Bestand) | kleines Profil `screen`: Chromium-Kiosk, verbindet sich per WebSocket `/ws` mit der Zentrale, zeigt `/screen`; Ton weiter aus dem Koffer oder als Snapcast-Satellit am Beamer-Lautsprecher | Entkoppelt (Beamer steht woanders, nur WLAN/LAN), keine Last auf der Zentrale, wiederverwendet alte Hardware. Das ist der Satelliten-Gedanke der Plattform. |
-| C: **Fernseher/Beamer mit Chromecast/Browser** | Beamer öffnet `http://soundpi.local:8080/screen` selbst | Null Hardware, aber abhängig vom Beamer; viele Beamer haben keinen brauchbaren Browser. |
+- **Anzeige:** Automatisch (Cover bei Musik, sonst Diaschau oder Uhr), Cover, Visualisierung, Liedtext,
+  Diaschau, Uhr; dazu Ankündigungs-Text (60 s groß, per Bildschirmtastatur).
+- **Visualisierung:** Balken, Ringe, Funken, Welle, Tunnel (Canvas 2D, auf 1920 px begrenzt, damit auch ein
+  Pi 4 flüssig bleibt); Farbwelten Neon, Warm, Eis, Schwarz-weiß, Regenbogen. Pegel kommen alle 80 ms per
+  WebSocket (`/ws?role=screen`): mit Klangprozessor echte RMS/Peak-Werte aus CamillaDSP, sonst zum Takt
+  (BPM aus dem Sidecar, sonst 120) nachgebildet. Das Cover „atmet“ im Takt.
+- **Liedtext:** LRCLIB (frei, zeitsynchron), Treffer in `/var/lib/soundpi/lyrics`; Vorgänger-/Nachfolger-Zeile
+  gedimmt. Fehlt ein Text, bleibt der Cover-Modus.
+- **Diaschau:** `/srv/soundpi/pictures` (JPG/PNG/WebP), Überblendung, Dauer einstellbar.
 
-Empfehlung **B** (Profil `screen` als fünftes Installer-Profil, Pi 4 mit 2 GB reicht), **A** als Zwischenschritt
-zum Ausprobieren, weil `/screen` in beiden Fällen dieselbe Seite ist.
+Drei Wege (alle dieselbe Seite):
 
-Inhalt von `/screen` in Stufen: (1) Cover + Titel + Interpret + Fortschritt, Tag/Nacht; (2) Lyrics
-(LRCLIB, frei, zeitsynchron; Sidecar `.lrc` neben der Datei hat Vorrang); (3) Visualisierung aus der
-Pegel-/Spektrum-Meldung des Klangprozessors (CamillaDSP liefert Pegel per Websocket; Spektrum per
-kleinem FFT im Core), WebGL-Shader im Browser; (4) Foto-Diaschau aus `/srv/soundpi/pictures` und
-Ankündigungs-Texte („Gleich: …“) von der Touch-Oberfläche aus; (5) Kinder: Beamer als Ruhebild.
+| Weg | Stand |
+|---|---|
+| A: zweiter HDMI des Zentral-Pi | `service.sh screen on|off` (Knopf **Beamer-Fenster**): zweites Chromium-Profil `soundpi-screen`, Fenster bei x=1024 (Breite des Touch-Displays), 1920×1080. **Offen:** Fensterplatzierung unter labwc/Xwayland auf echter Hardware prüfen. |
+| B: Beamer-Pi | Profil `screen`: `sudo ./install.sh --profile screen --screen-server soundpi.local` – nur Kiosk auf `<Zentrale>/screen`, keine Audio-Dienste. |
+| C: Browser des Beamers/Fernsehers | Adresse öffnen, `f` = Vollbild. |
+
+Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-Anzeige.
 
 ## 5. Reihenfolge (Vorschlag)
 
-1. `/screen` als Seite + Profil `screen` (Beamer-Pi) – klein, nutzt nur vorhandene API.
+1. ~~`/screen` als Seite + Profil `screen` (Beamer-Pi)~~ – umgesetzt (Abschnitt 4).
 2. Sidecar-Format + PC-Skript `scripts/pc/analyse.py` (BPM, Tonart, Lautheit, Wellenform; Stems optional).
 3. Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Beat-Übergang (Stufe 1 B).
 4. Stems abspielen (vier Spuren über CamillaDSP-Mixer, Fader am Touch).

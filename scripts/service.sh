@@ -9,6 +9,8 @@
 #    terminal      ein Terminalfenster in der Desktop-Sitzung öffnen (über der Oberfläche)
 #    desktop       die Vollbild-Oberfläche beenden -> der normale Desktop ist zu sehen
 #    kiosk         die Vollbild-Oberfläche wieder starten
+#    screen on|off zweites Kiosk-Fenster mit dem Party-Bild (/screen) für einen Beamer am zweiten
+#                  HDMI-Ausgang desselben Pi (X11-Fenster rechts neben dem Display)
 #
 #  Der Desktop-Benutzer steht in /etc/soundpi/install.conf (TARGET_USER). Programme in der
 #  grafischen Sitzung starten als dieser Benutzer mit der Umgebung seiner Wayland-/X11-Sitzung.
@@ -21,7 +23,7 @@ ETC=/etc/soundpi
 KIOSK=/opt/soundpi/scripts/kiosk.sh
 die() { echo "service.sh: $*" >&2; exit 2; }
 
-[ $# -ge 1 ] || die "Aufruf: service.sh status | ssh on|off | terminal | desktop | kiosk"
+[ $# -ge 1 ] || die "Aufruf: service.sh status | ssh on|off | terminal | desktop | kiosk | screen on|off"
 VERB="$1"
 
 USER_NAME="$(sed -n 's/^TARGET_USER="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$ETC/install.conf" 2>/dev/null | tail -n 1)"
@@ -43,7 +45,16 @@ as_user() {  # Programm in der Sitzung starten, losgelöst (setsid), Ausgabe ins
   mapfile -t envv < <(session_env)
   runuser -u "$USER_NAME" -- env "${envv[@]}" setsid -f "$@" >/dev/null 2>&1 </dev/null
 }
+as_user_env() {  # wie as_user, reicht SOUNDPI_* aus der eigenen Umgebung durch
+  local -a envv
+  mapfile -t envv < <(session_env)
+  runuser -u "$USER_NAME" -- env "${envv[@]}" "SOUNDPI_URL=$SOUNDPI_URL" "SOUNDPI_KIOSK_PROFILE=$SOUNDPI_KIOSK_PROFILE" \
+    "SOUNDPI_KIOSK_FLAGS=$SOUNDPI_KIOSK_FLAGS" setsid -f "$@" >/dev/null 2>&1 </dev/null
+}
 kiosk_running() { pgrep -u "$USER_NAME" -f -- '--user-data-dir=.*soundpi-kiosk' >/dev/null 2>&1; }
+screen_running() { pgrep -u "$USER_NAME" -f -- '--user-data-dir=.*soundpi-screen' >/dev/null 2>&1; }
+# Breite des Hauptdisplays: das zweite Fenster beginnt rechts daneben (1024 beim 7"-Display)
+screen_offset() { echo "${SOUNDPI_SCREEN_OFFSET:-1024}"; }
 terminal_prog() {
   local t
   for t in lxterminal x-terminal-emulator foot xfce4-terminal gnome-terminal xterm; do
@@ -62,6 +73,7 @@ case "$VERB" in
     echo "session=$(has_session && echo 1 || echo 0)"
     echo "user=$USER_NAME"
     echo "terminal=$(terminal_prog)"
+    echo "screen=$(screen_running && echo 1 || echo 0)"
     ;;
   ssh)
     case "${2:-}" in
@@ -94,6 +106,23 @@ case "$VERB" in
     [ -x "$KIOSK" ] || die "kiosk.sh fehlt"
     as_user "$KIOSK"
     echo "Oberfläche wird gestartet"
+    ;;
+  screen)
+    case "${2:-}" in
+      on)
+        has_session || { echo "Keine Desktop-Sitzung" >&2; exit 1; }
+        if screen_running; then echo "Beamer-Fenster läuft schon"; exit 0; fi
+        [ -x "$KIOSK" ] || die "kiosk.sh fehlt"
+        # Zweites Chromium mit eigenem Profil; Fensterposition geht nur über X11 (Xwayland)
+        SOUNDPI_URL="http://127.0.0.1:8080/screen" SOUNDPI_KIOSK_PROFILE="soundpi-screen" \
+          SOUNDPI_KIOSK_FLAGS="--ozone-platform=x11 --window-position=$(screen_offset),0 --window-size=1920,1080 --new-window" \
+          as_user_env "$KIOSK"
+        echo "Beamer-Fenster gestartet (zweiter HDMI-Ausgang, rechts neben dem Display)" ;;
+      off)
+        if screen_running; then pkill -u "$USER_NAME" -f -- '--user-data-dir=.*soundpi-screen' || true; fi
+        echo "Beamer-Fenster beendet" ;;
+      *) die "screen on|off" ;;
+    esac
     ;;
   *) die "Unbekanntes Verb '$VERB'" ;;
 esac

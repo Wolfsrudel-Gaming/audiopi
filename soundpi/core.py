@@ -42,6 +42,8 @@ from .multiroom import Multiroom, multiroom_routes
 from .measure import Measure, measure_routes
 from .net import Network, net_routes
 from .player import Player
+from .screen import Screen
+from .screen import routes as screen_routes
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
 from .sources.music_assistant import MusicAssistantSource
@@ -57,7 +59,7 @@ INSTALL_CONF = "/etc/soundpi/install.conf"
 MODE_SCRIPT = "/opt/soundpi/scripts/mode.sh"
 INSTALL_LOG = "/var/log/soundpi-install.log"
 SERVICE_SCRIPT = "/opt/soundpi/scripts/service.sh"   # SSH an/aus, Terminal/Desktop/Oberfläche am Display
-SERVICE_ACTIONS = ("ssh-on", "ssh-off", "terminal", "desktop", "kiosk")
+SERVICE_ACTIONS = ("ssh-on", "ssh-off", "terminal", "desktop", "kiosk", "screen-on", "screen-off")
 MA_UNITS = ("soundpi-music-assistant", "soundpi-music-assistant-docker")   # nativ (uv) bzw. Docker
 MA_NATIVE_BIN = "/opt/soundpi/ma/venv/bin/mass"
 MA_INSTALL_LOG = "/var/log/soundpi-ma-install.log"   # schreibt scripts/ma-native.sh
@@ -91,7 +93,8 @@ class Soundpi:
                              "voice": True, "streaming": True, "tidal": False, "bluetooth": True, "dj": False}
         self._demo_switch_until = 0.0
         self.demo_ma = {"unit": "soundpi-music-assistant", "service": "active", "reachable": True, "log": []}
-        self.demo_service = {"ssh": "off", "kiosk": True, "session": True, "user": "pi", "terminal": "lxterminal"}
+        self.demo_service = {"ssh": "off", "kiosk": True, "session": True, "user": "pi", "terminal": "lxterminal",
+                             "screen": False}
         # Klangprozessor (CamillaDSP): Lautstärke läuft dann über dessen Main-Fader
         self.dsp: Dsp | None = None
         if cfg["dsp"].get("enabled"):
@@ -101,6 +104,7 @@ class Soundpi:
                 log.error("Klangprozessor nicht nutzbar, Lautstärke läuft über ALSA: %s", exc)
         self.mixer = DspMixer(cfg, self.dsp) if self.dsp else Mixer(cfg)
         self.dj = Dj(self)   # DJ-Modus: Mixxx + USB-Controller (scripts/dj.sh)
+        self.screen = Screen(self)   # Beamer-/Party-Bild (/screen)
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -181,6 +185,7 @@ class Soundpi:
 
     async def cleanup(self, app: web.Application) -> None:
         self._save_state()
+        await self.screen.close()
         if self.car:
             await self.car.stop()
         if self.handsfree:
@@ -246,6 +251,7 @@ class Soundpi:
             "call": self.handsfree.snapshot() if self.handsfree else None,
             "bt_output": self.btout.snapshot() if self.btout else None,
             "dj": self.dj.snapshot(),
+            "screen": self.screen.brief(),
             "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),
@@ -402,7 +408,8 @@ class Soundpi:
 
     async def service_status(self) -> dict:
         """Service-Zugriff (scripts/service.sh status): SSH, Oberfläche, Desktop-Sitzung, Benutzer."""
-        info = {"available": False, "ssh": None, "kiosk": None, "session": None, "user": None, "terminal": None}
+        info = {"available": False, "ssh": None, "kiosk": None, "session": None, "user": None, "terminal": None,
+                "screen": None}
         if self.demo:
             return {**info, **self.demo_service, "available": True}
         if not os.access(SERVICE_SCRIPT, os.X_OK):
@@ -418,7 +425,7 @@ class Soundpi:
             key, value = key.strip(), value.strip()
             if key == "ssh":
                 info["ssh"] = value
-            elif key in ("kiosk", "session"):
+            elif key in ("kiosk", "session", "screen"):
                 info[key] = value == "1"
             elif key == "user":
                 info["user"] = value
@@ -705,13 +712,26 @@ async def websocket(request):
     if role == "voice":
         app.voice["online"] = True
         app.changed()
+    if role == "screen":
+        app.screen.subscribe(ws)   # Beamer-Seite: Pegel für die Visualisierung mitschicken
     await ws.send_str(json.dumps(app.state()))
     try:
         async for msg in ws:
             if msg.type == WSMsgType.ERROR:
                 break
+            if msg.type == WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(data, dict) and data.get("type") == "subscribe":
+                    if data.get("levels"):
+                        app.screen.subscribe(ws)
+                    else:
+                        app.screen.unsubscribe(ws)
     finally:
         app.clients.discard(ws)
+        app.screen.unsubscribe(ws)
         if role == "voice":
             app.voice["online"] = False
             await app.set_voice(state="idle")
@@ -1211,11 +1231,13 @@ async def system_service_action(request):
                                log=["mass: ModuleNotFoundError: No module named 'aiolibdatachannel'"])
         elif action in ("desktop", "kiosk"):
             app.demo_service["kiosk"] = action == "kiosk"
+        elif action in ("screen-on", "screen-off"):
+            app.demo_service["screen"] = action == "screen-on"
         return web.json_response({"ok": True, "demo": True, "output": f"Demo: {action}",
                                   "service": await app.service_status()})
     if not os.access(SERVICE_SCRIPT, os.X_OK):
         raise web.HTTPServiceUnavailable(text="Service-Zugriff nicht eingerichtet (scripts/service.sh fehlt)")
-    args = ["ssh", action[4:]] if action.startswith("ssh-") else [action]
+    args = ["ssh", action[4:]] if action.startswith("ssh-") else ["screen", action[7:]] if action.startswith("screen-") else [action]
     code, out = await run("sudo", "-n", SERVICE_SCRIPT, *args, timeout=30)
     return web.json_response({"ok": code == 0, "output": out.strip(), "service": await app.service_status()})
 
@@ -1291,6 +1313,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(handsfree_routes)
     app.add_routes(btout_routes)
     app.add_routes(dj_routes)
+    app.add_routes(screen_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

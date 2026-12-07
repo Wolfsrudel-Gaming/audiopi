@@ -120,6 +120,14 @@ DEFAULTS: dict = {
         "max_db": 0.0,
         "service": "soundpi-camilladsp",
     },
+    # Beamer-/Party-Bild unter /screen (Cover, Visualisierung, Liedtexte, Ankündigungen, Diaschau).
+    # pictures_dir = Fotos für die Diaschau; lyrics = Liedtexte von LRCLIB holen (Internet);
+    # server = Adresse der Zentrale, wenn dieser Pi nur das Bild zeigt (Profil "screen").
+    "screen": {
+        "pictures_dir": "/srv/soundpi/pictures",
+        "lyrics": True,
+        "server": "",
+    },
     # DJ-Modus: Mixxx (Paket) mit USB-Controller, Start am Display (System → DJ-Modus). Baustein
     # "dj" des Installers (sudo ./install.sh --dj). Audio läuft über den Controller (Master + Vorhören)
     # oder, ohne eigenes Interface, über das Soundpi-Gerät "music".
@@ -284,6 +292,15 @@ PROFILES: dict = {
         "general": {"name": "Soundpi Raum"},
         "multiroom": {"role": "client"},
     },
+    # Beamer-Pi: zeigt im Kiosk das Party-Bild (/screen) der Zentrale; eigene Quellen bleiben nutzbar,
+    # Ton optional als Multiroom-Empfänger an den Lautsprechern des Beamers/Fernsehers.
+    "screen": {
+        "general": {"name": "Soundpi Beamer"},
+        "voice": {"enabled": False},
+        "bluetooth": {"enabled": False},
+        "music_assistant": {"enabled": False},
+        "weather": {"enabled": False},
+    },
     # Vollpaket: alles installiert (sudo ./install.sh --profile full), die Betriebsart wird am
     # Display gewählt (System → Betriebsart). Verhält sich wie der Koffer: Klangprozessor an,
     # Fahr-Ansicht per Schalter, Multiroom-Zentrale nur, wenn am Display eingeschaltet.
@@ -302,6 +319,7 @@ MODES: dict = {
     "case": "Sound-Koffer (Soundkarte wählbar, Live-Eingang)",
     "satellite": "Empfänger in einem weiteren Raum",
     "full": "Vollpaket (alles an, Auswahl am Display)",
+    "screen": "Beamer-Pi (zeigt das Party-Bild der Zentrale)",
 }
 
 

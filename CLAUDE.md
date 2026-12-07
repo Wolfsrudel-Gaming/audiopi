@@ -93,7 +93,7 @@ Bevor zusätzliche GPIO-Hardware dazukommt, muss sie gegen diese Pins geprüft w
 - **Phase 3 – Smart:** Mikros aktivieren, Sprachsteuerung über Home Assistant (zweiter Pi 4 als Zentrale)
 - **Phase 4 – Multiroom:** Snapcast; Pi Zero W + 3,5" XPT2046-Display als Fernbedienung
 - **Phase 5 – DJ und Bild:** mobiles DJ-Setup auf dem Koffer, Stems/Analyse am PC als Sidecar-Dateien,
-  Beamer-Modul `/screen` (Profil `screen`) – Fahrplan mit Optionen in `docs/dj/README.md`
+  Beamer-Modul `/screen` (Profil `screen`, umgesetzt) – Fahrplan mit Optionen in `docs/dj/README.md`
 
 Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddienste
 (PipeWire/ALSA, systemd) nutzen als Sonderlösungen.
@@ -122,9 +122,11 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   dsp/ (CamillaDSP: model, build, manager, api, devices, rew),
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
-│                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik)
+│                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
+│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
-│                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur
+│                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
+│                          #   screen.* Beamer/Party-Bild (/screen)
 ├── config/                # Vorlagen: asound*.conf (4 Varianten: DSP × Multiroom) + asound-sink.conf, mpd.conf,
 │                          #   shairport-sync.conf, raspotify, snapserver.conf, soundpi*.toml, mics/
 ├── systemd/               # soundpi-core/-voice/-camilladsp/-car/-squeezelite/-music-assistant/
@@ -229,6 +231,20 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `music`). `start` = `mixxx -f` in der Desktop-Sitzung (runuser + Wayland-Umgebung wie service.sh), Soundpi
   pausiert vorher. API `GET/POST /api/dj` (`start|stop|setup`), `state.dj`, Karte System → DJ-Modus.
   Streaming-Dienste gehen in Mixxx nicht; Tidal-DJ-Abo nur mit Serato/VirtualDJ am Laptop (docs/dj).
+- **Beamer-/Party-Bild** (`soundpi/screen.py`, `ui/screen.*`, Route `/screen`): Einstellungen in
+  `/var/lib/soundpi/screen.json` (`mode` auto|cover|visual|lyrics|text|slideshow|clock, `theme`, `visual`
+  bars|rings|particles|wave|tunnel, `text`+`text_until`, `slideshow_seconds`, `intensity`, `lyrics`, `show_next`),
+  `GET/POST /api/screen`, `state.screen` = `brief()`. Pegel: WebSocket `/ws?role=screen` (oder
+  `{"type":"subscribe","levels":true}`) → `{"type":"levels","rms":[..],"peak":[..],"beat":0..1}` alle 80 ms;
+  Quelle CamillaDSP `GetPlaybackSignalRms/Peak` wenn DSP läuft, sonst synthetisch aus Position×BPM.
+  Liedtexte: `GET /api/screen/lyrics?artist=&title=&duration=` → LRCLIB (`https://lrclib.net/api/get`),
+  Cache `data_dir/lyrics/<sha>.json`, Demo liefert feste Zeilen. Bilder: `[screen] pictures_dir`
+  (`/srv/soundpi/pictures`, Installer legt an), `GET /api/screen/pictures`, `GET /pictures/<name>` (nur Dateien
+  aus der Liste). Zweiter HDMI: `service.sh screen on|off` (zweites Chromium-Profil `soundpi-screen`,
+  `--ozone-platform=x11 --window-position=1024,0 --window-size=1920,1080`, `SOUNDPI_SCREEN_OFFSET`), API
+  `POST /api/system/service {"action":"screen-on"}`. Profil `screen` (Beamer-Pi): Installer `--profile screen
+  --screen-server <zentrale>` → `SCREEN_SERVER` in install.conf, Kiosk startet mit
+  `SOUNDPI_URL=<server>/screen` (kiosk.sh wartet auf `<base>/api/state`), alle Audio-Bausteine aus.
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -351,6 +367,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] DJ-Modus: Baustein `--dj` (Mixxx), `scripts/dj.sh` (Controller/Karte/Mapping erkennen, Mixxx-Einstellungen,
       Vollbild-Start), `/api/dj`, Karte System → DJ-Modus (2026-12-07; pytest mit Attrappen für USB/ALSA/Sequencer,
       Demo im Browser). Offen auf echter Hardware: Gerätename von PortMidi, Mapping-Zuordnung, Latenz, Pi 4 vs. 5
+- [x] Beamer/Party-Bild: Seite `/screen` (Cover, fünf Visualisierungen, Liedtext von LRCLIB, Diaschau, Uhr,
+      Ankündigungen), Pegel per WebSocket (CamillaDSP oder Takt), Karte System → Beamer, zweiter HDMI
+      (`service.sh screen`), Profil `screen` für einen Beamer-Pi (2026-12-07; pytest, alle Modi in Chromium
+      1920×1080 geprüft, ~47 fps). Offen auf echter Hardware: Fensterplatz unter labwc, LRCLIB-Erreichbarkeit,
+      Pegel aus echtem CamillaDSP, Last auf dem Pi 4 mit Display + Beamer
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

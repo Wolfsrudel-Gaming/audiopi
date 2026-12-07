@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soundpi Beamer</title>
+  <link rel="stylesheet" href="/ui/screen.css">
+</head>
+<body data-theme="neon" data-mode="auto">
+  <!-- Hintergrund: Cover unscharf + Farbverlauf -->
+  <div id="bg" class="bg"></div>
+  <div id="bg2" class="bg bg2"></div>
+  <!-- Visualisierung (Canvas, ganzer Bildschirm) -->
+  <canvas id="viz" class="viz"></canvas>
+
+  <!-- Cover + Titel -->
+  <section id="now" class="now hidden">
+    <div class="cover-wrap">
+      <img id="cover" class="cover" alt="">
+      <div id="cover-fallback" class="cover fallback">♪</div>
+    </div>
+    <div class="meta">
+      <h1 id="title">–</h1>
+      <h2 id="artist"></h2>
+      <p id="album" class="album"></p>
+      <div class="bar"><i id="progress"></i></div>
+      <p id="times" class="times"></p>
+      <p id="next" class="next"></p>
+    </div>
+  </section>
+
+  <!-- Liedtext: aktuelle Zeile groß, nächste klein -->
+  <section id="lyrics" class="lyrics hidden">
+    <p id="ly-prev" class="ly-prev"></p>
+    <p id="ly-now" class="ly-now"></p>
+    <p id="ly-next" class="ly-next"></p>
+  </section>
+
+  <!-- Ankündigung -->
+  <section id="text" class="text hidden"><p id="text-p"></p></section>
+
+  <!-- Diaschau -->
+  <section id="slides" class="slides hidden"><img id="slide-a" alt=""><img id="slide-b" alt=""></section>
+
+  <!-- Uhr / Leerlauf -->
+  <section id="idle" class="idle hidden">
+    <p id="clock" class="clock">00:00</p>
+    <p id="date" class="date"></p>
+    <p id="name" class="name">Soundpi</p>
+  </section>
+
+  <!-- Ecke: Uhr klein + Quelle -->
+  <div id="corner" class="corner"><span id="corner-clock"></span><span id="corner-src"></span></div>
+  <div id="offline" class="offline hidden">Verbindung zur Zentrale verloren – verbinde neu …</div>
+
+  <script src="/ui/screen.js"></script>
+</body>
+</html>

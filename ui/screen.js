@@ -1,0 +1,254 @@
+/* Soundpi Beamer-/Party-Bild (/screen). Hängt am WebSocket der Zentrale (role=screen -> Pegel kommen mit).
+ * Betriebsarten (System → Beamer): auto, cover, visual, lyrics, text, slideshow, clock. Läuft ohne Bedienung;
+ * Tasten: 1–5 Visualisierung, t Farbschema, f Vollbild (nur zum Ausprobieren am PC). */
+"use strict";
+const $ = (s) => document.querySelector(s);
+const WS_URL = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=screen";
+const qs = new URLSearchParams(location.search);
+const FIXED_MODE = qs.get("mode");      // ?mode=visual erzwingt eine Betriebsart (z. B. zweiter Beamer)
+
+let S = null, SC = null;                // Zustand, Beamer-Einstellungen
+let L = { rms: [0, 0], peak: [0, 0], beat: 0, bpm: 120, playing: false, source: "synth" };
+let ws = null, wsTimer = null, lastLevelAt = 0;
+let lyrics = { key: "", synced: [], source: "none" };
+let slideIdx = 0, slideTimer = null, slides = [], slideFront = "a";
+let coverLoaded = "";
+
+/* --- Verbindung ---------------------------------------------------------------- */
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => { $("#offline").classList.add("hidden"); ws.send(JSON.stringify({ type: "subscribe", levels: true })); };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "levels") { L = m; lastLevelAt = performance.now(); return; }
+    if (m.type === "state") { S = m; SC = m.screen || SC; applyState(); }
+  };
+  ws.onclose = () => { $("#offline").classList.remove("hidden"); clearTimeout(wsTimer); wsTimer = setTimeout(connect, 2000); };
+  ws.onerror = () => ws.close();
+}
+
+/* --- Zustand -> Anzeige ---------------------------------------------------------- */
+function now() { return (S && S.now) || {}; }
+function playing() { return now().status === "play"; }
+function elapsed() {
+  const n = now();
+  let e = n.elapsed || 0;
+  if (n.status === "play" && n.elapsed_at && S.server_time) e += (Date.now() / 1000 - clockOffset) - n.elapsed_at;
+  return Math.max(0, e);
+}
+let clockOffset = 0;
+function fmt(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+
+function effectiveMode() {
+  const m = FIXED_MODE || (SC && SC.mode) || "auto";
+  if (SC && SC.text) return "text";
+  if (m !== "auto") return m;
+  if (playing() || now().status === "pause") return "cover";
+  return slides.length ? "slideshow" : "clock";
+}
+
+function applyState() {
+  if (!S) return;
+  clockOffset = Date.now() / 1000 - S.server_time;
+  document.body.dataset.theme = (SC && SC.theme) || "neon";
+  const n = now();
+  const mode = effectiveMode();
+  document.body.dataset.mode = mode;
+  // Cover/Titel
+  $("#title").textContent = n.title || (n.source ? (n.label || n.source) : "Soundpi");
+  $("#artist").textContent = n.artist || "";
+  $("#album").textContent = n.album || "";
+  $("#corner-src").textContent = n.label || "";
+  const img = $("#cover"), fb = $("#cover-fallback");
+  if (n.cover) {
+    if (coverLoaded !== n.cover) { coverLoaded = n.cover; img.src = n.cover; $("#bg").style.backgroundImage = `url("${n.cover.replace(/"/g, "%22")}")`; }
+    img.classList.remove("hidden"); fb.classList.add("hidden"); $("#bg").classList.add("on");
+  } else { img.classList.add("hidden"); fb.classList.remove("hidden"); $("#bg").classList.remove("on"); coverLoaded = ""; }
+  $("#next").innerHTML = SC && SC.show_next && n.next_title ? `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}` : "";
+  // Abschnitte
+  const showNow = mode === "cover" || (mode === "lyrics" && !lyrics.synced.length);
+  $("#now").classList.toggle("hidden", !showNow);
+  $("#now").classList.toggle("big", !lyricsVisible(mode));
+  $("#lyrics").classList.toggle("hidden", !lyricsVisible(mode));
+  $("#lyrics").classList.toggle("solo", mode === "lyrics");
+  $("#lyrics").classList.toggle("with-now", showNow);
+  $("#text").classList.toggle("hidden", mode !== "text");
+  $("#slides").classList.toggle("hidden", mode !== "slideshow");
+  $("#idle").classList.toggle("hidden", mode !== "clock");
+  $("#corner-clock").textContent = SC && SC.clock && mode !== "clock" ? clockText() : "";
+  $("#viz").style.opacity = mode === "slideshow" || mode === "clock" ? "0.35" : "1";
+  if (mode === "text") { $("#text-p").textContent = SC.text; $("#text").classList.toggle("small", SC.text.length > 40); }
+  if (mode === "slideshow") startSlides(); else stopSlides();
+  $("#name").textContent = S.name || "Soundpi";
+  updateLyrics();
+}
+function lyricsVisible(mode) {
+  return !!(SC && SC.lyrics && lyrics.synced.length && (mode === "lyrics" || mode === "cover") && now().title);
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function clockText() { return new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); }
+
+/* --- Liedtext ---------------------------------------------------------------------- */
+async function updateLyrics() {
+  const n = now();
+  const key = n.title ? `${n.artist || ""}|${n.title}` : "";
+  if (key === lyrics.key) return;
+  lyrics = { key, synced: [], source: "none" };
+  if (!key || !(SC && SC.lyrics)) { applyLyricsLine(); return; }
+  try {
+    const r = await fetch(`/api/screen/lyrics?artist=${encodeURIComponent(n.artist || "")}&title=${encodeURIComponent(n.title)}&duration=${n.duration || 0}`);
+    const j = await r.json();
+    if (key !== lyrics.key) return;
+    lyrics.synced = j.synced || []; lyrics.source = j.source;
+  } catch (e) { /* kein Internet: ohne Text */ }
+  applyState();
+}
+function applyLyricsLine() {
+  if (!lyrics.synced.length) return;
+  const t = elapsed() + 0.3;
+  let i = -1;
+  while (i + 1 < lyrics.synced.length && lyrics.synced[i + 1][0] <= t) i++;
+  const line = (k) => (lyrics.synced[k] ? lyrics.synced[k][1] : "");
+  if ($("#ly-now").dataset.i !== String(i)) {
+    $("#ly-now").dataset.i = String(i);
+    $("#ly-prev").textContent = line(i - 1); $("#ly-now").textContent = i >= 0 ? (line(i) || "♪") : "…"; $("#ly-next").textContent = line(i + 1);
+  }
+}
+
+/* --- Diaschau ---------------------------------------------------------------------- */
+async function loadSlides() {
+  try { slides = (await (await fetch("/api/screen/pictures")).json()).pictures || []; } catch (e) { slides = []; }
+  if (S) applyState();
+}
+function startSlides() {
+  if (slideTimer || !slides.length) return;
+  showSlide();
+  slideTimer = setInterval(showSlide, ((SC && SC.slideshow_seconds) || 12) * 1000);
+}
+function stopSlides() { clearInterval(slideTimer); slideTimer = null; }
+function showSlide() {
+  if (!slides.length) return;
+  const url = slides[slideIdx % slides.length]; slideIdx++;
+  const front = slideFront === "a" ? $("#slide-b") : $("#slide-a"), back = slideFront === "a" ? $("#slide-a") : $("#slide-b");
+  front.src = url; front.onload = () => { front.classList.add("on"); back.classList.remove("on"); };
+  slideFront = slideFront === "a" ? "b" : "a";
+}
+
+/* --- Visualisierung (Canvas 2D, sparsam für den Pi) ------------------------------- */
+const cv = $("#viz"), ctx = cv.getContext("2d");
+const N = 48; let bars = new Float32Array(N), seeds = Array.from({ length: N }, (_, i) => Math.random() * 6.28 + i);
+let particles = [], hue = 0, lastBeat = 0, smooth = 0, smoothPeak = 0, tunnel = 0;
+function resize() { cv.width = Math.min(window.innerWidth, 1920); cv.height = Math.round(cv.width * window.innerHeight / window.innerWidth); }
+window.addEventListener("resize", resize); resize();
+function cssVar(n) { return getComputedStyle(document.body).getPropertyValue(n).trim() || "#5eead4"; }
+function colors() {
+  if (document.body.dataset.theme === "rainbow") { hue = (hue + 0.15) % 360; return [`hsl(${hue} 90% 60%)`, `hsl(${(hue + 90) % 360} 90% 60%)`, `hsl(${(hue + 180) % 360} 90% 65%)`]; }
+  return [cssVar("--c1"), cssVar("--c2"), cssVar("--c3")];
+}
+function levelNow() {
+  // Pegel glätten; bleiben sie aus (Verbindung weg), langsam ausklingen
+  const stale = performance.now() - lastLevelAt > 600;
+  const rms = stale ? 0 : ((L.rms[0] || 0) + (L.rms[1] || 0)) / 2;
+  const peak = stale ? 0 : Math.max(L.peak[0] || 0, L.peak[1] || 0);
+  const k = (SC && SC.intensity) || 1;
+  smooth += (rms * k - smooth) * 0.35; smoothPeak += (peak * k - smoothPeak) * 0.5;
+  const beat = stale ? 0 : (L.beat || 0) * k;
+  return { rms: Math.min(1.2, smooth), peak: Math.min(1.2, smoothPeak), beat };
+}
+function draw() {
+  requestAnimationFrame(draw);
+  const w = cv.width, h = cv.height; const { rms, peak, beat } = levelNow();
+  const [c1, c2, c3] = colors(); const visual = (SC && SC.visual) || "bars"; const t = performance.now() / 1000;
+  ctx.clearRect(0, 0, w, h);
+  // Pseudo-Spektrum aus Pegel + Takt: tiefe "Bänder" folgen dem Takt, hohe dem Pegel/Spitzen
+  for (let i = 0; i < N; i++) {
+    const f = i / N;
+    const target = Math.max(0, (1 - f) * (0.35 * rms + 0.9 * beat) * (0.7 + 0.3 * Math.sin(t * 3 + seeds[i]))
+      + f * (0.5 * peak + 0.3 * rms) * (0.6 + 0.4 * Math.sin(t * 7 + seeds[i] * 1.7)) + 0.02 * Math.sin(t * 2 + i));
+    bars[i] += (target - bars[i]) * (target > bars[i] ? 0.5 : 0.12);
+  }
+  const mode = document.body.dataset.mode;
+  const soft = mode === "cover" || mode === "lyrics" ? 0.55 : 1;
+  ctx.globalAlpha = soft;
+  if (visual === "bars") drawBars(w, h, c1, c2);
+  else if (visual === "rings") drawRings(w, h, c1, c2, c3, rms, beat, t);
+  else if (visual === "particles") drawParticles(w, h, c1, c2, c3, rms, beat);
+  else if (visual === "wave") drawWave(w, h, c1, c2, rms, beat, t);
+  else drawTunnel(w, h, c1, c2, c3, rms, beat);
+  ctx.globalAlpha = 1;
+  // Cover "atmet" zum Takt
+  const cover = $("#cover-wrap") || document.querySelector(".cover-wrap");
+  if (cover && !$("#now").classList.contains("hidden")) cover.style.transform = `scale(${1 + beat * 0.035 + rms * 0.01})`;
+  if (lyrics.synced.length) applyLyricsLine();
+  const n = now(); if (n.duration) { $("#progress").style.width = `${Math.min(100, elapsed() / n.duration * 100)}%`; $("#times").textContent = `${fmt(elapsed())} / ${fmt(n.duration)}`; }
+  if ((t | 0) !== draw.lastSec) { draw.lastSec = t | 0; $("#clock").textContent = clockText(); $("#date").textContent = new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }); if (SC && SC.clock && mode !== "clock") $("#corner-clock").textContent = clockText(); }
+}
+function drawBars(w, h, c1, c2) {
+  const g = ctx.createLinearGradient(0, h, 0, h * 0.3); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  ctx.fillStyle = g; const bw = w / (N * 2 + 1);
+  for (let i = 0; i < N; i++) {
+    const v = Math.min(1, bars[i]) * h * 0.55; const x1 = w / 2 + i * bw, x2 = w / 2 - (i + 1) * bw;   // gespiegelt von der Mitte
+    ctx.fillRect(x1, h - v, bw * 0.8, v); ctx.fillRect(x2, h - v, bw * 0.8, v);
+  }
+}
+function drawRings(w, h, c1, c2, c3, rms, beat, t) {
+  const cx = w / 2, cy = h / 2, base = Math.min(w, h) * 0.18;
+  ctx.lineWidth = Math.max(2, w / 240);
+  for (let k = 0; k < 6; k++) {
+    const r = base * (1 + k * 0.32) + beat * base * (0.6 - k * 0.08) + Math.sin(t * 1.5 + k) * base * 0.03 + rms * base * 0.4;
+    ctx.strokeStyle = [c1, c2, c3][k % 3]; ctx.globalAlpha = (0.85 - k * 0.12) * (document.body.dataset.mode === "cover" ? 0.5 : 1);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+function drawParticles(w, h, c1, c2, c3, rms, beat) {
+  if (beat > 0.6 && performance.now() - lastBeat > 180) {
+    lastBeat = performance.now();
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, sp = (2 + Math.random() * 6) * (0.5 + rms); particles.push({ x: w / 2, y: h / 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, c: [c1, c2, c3][i % 3], r: 2 + Math.random() * 5 }); }
+  }
+  particles = particles.filter((p) => p.life > 0);
+  if (particles.length > 600) particles.splice(0, particles.length - 600);
+  for (const p of particles) {
+    p.x += p.vx * (w / 1280); p.y += p.vy * (w / 1280); p.vy += 0.03; p.life -= 0.012;
+    ctx.globalAlpha = Math.max(0, p.life) * 0.9; ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (w / 1280), 0, 6.28); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // Grundpuls
+  const r = Math.min(w, h) * (0.06 + beat * 0.08 + rms * 0.05);
+  const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, r * 3); g.addColorStop(0, c1); g.addColorStop(1, "transparent");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w / 2, h / 2, r * 3, 0, 6.28); ctx.fill();
+}
+function drawWave(w, h, c1, c2, rms, beat, t) {
+  ctx.lineWidth = Math.max(3, w / 200);
+  for (let k = 0; k < 3; k++) {
+    ctx.strokeStyle = k === 1 ? c2 : c1; ctx.globalAlpha = 0.9 - k * 0.25; ctx.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const f = x / w; const amp = h * (0.05 + rms * 0.18 + beat * 0.12) * Math.sin(f * Math.PI);
+      const y = h / 2 + Math.sin(f * 12 + t * (2 + k) + k) * amp + Math.sin(f * 31 - t * 5) * amp * 0.3 * bars[(x / 8 | 0) % N];
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawTunnel(w, h, c1, c2, c3, rms, beat) {
+  tunnel = (tunnel + 0.004 + beat * 0.02 + rms * 0.01) % 1;
+  const cx = w / 2, cy = h / 2; ctx.lineWidth = Math.max(2, w / 300);
+  for (let k = 0; k < 14; k++) {
+    const z = ((k / 14 + tunnel) % 1); const s = Math.pow(z, 2.2); const rw = w * 0.9 * s, rh = h * 0.9 * s;
+    ctx.strokeStyle = [c1, c2, c3][k % 3]; ctx.globalAlpha = Math.min(1, z * 1.2) * 0.8;
+    ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* --- Tasten (nur zum Ausprobieren am PC) --------------------------------------------- */
+document.addEventListener("keydown", (e) => {
+  const vis = ["bars", "rings", "particles", "wave", "tunnel"], themes = ["neon", "warm", "ice", "mono", "rainbow"];
+  if (e.key >= "1" && e.key <= "5") post({ visual: vis[+e.key - 1] });
+  if (e.key === "t") post({ theme: themes[(themes.indexOf(document.body.dataset.theme) + 1) % themes.length] });
+  if (e.key === "f") document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+});
+function post(body) { fetch("/api/screen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {}); }
+
+connect(); loadSlides(); draw();
+setInterval(loadSlides, 60000);

@@ -522,3 +522,8 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .dj-steps > div.bad > i { background: rgba(251, 191, 36, .25); color: var(--warn); }
 .dj-steps > div b { display: block; }
 .dj-steps > div small { color: var(--muted); }
+
+/* Beamer-Karte (System): Auswahl-Chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.chips button { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 600; }
+.chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

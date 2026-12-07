@@ -34,6 +34,13 @@ enabled = true
 # Reihenfolge = Vorrang bei "Spiel …" ohne Dienstangabe ("Spiel Queen" -> zuerst Spotify)
 services = ["spotify", "tidal", "ytmusic"]
 
+# Beamer-/Party-Bild unter http://<pi>:8080/screen (System → Beamer): Fotos für die Diaschau in
+# pictures_dir, Liedtexte von LRCLIB (lyrics), server = Zentrale bei einem reinen Beamer-Pi (Profil screen)
+[screen]
+pictures_dir = "/srv/soundpi/pictures"
+lyrics = true
+server = ""
+
 # DJ-Modus: Mixxx mit USB-Controller (Numark Mixtrack Platinum/FX …), Start am Display unter
 # System → DJ-Modus. Baustein des Installers (sudo ./install.sh --dj oder Schalter am Display).
 [dj]

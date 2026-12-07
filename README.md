@@ -50,6 +50,7 @@ Rollen und Erweiterungen:
 | `sudo ./install.sh --profile car` | Autoradio: Fahr-Ansicht als Startseite, Dienst `soundpi-car` (Zündung, Verstärker-Freigabe, Lenkradtasten), Klangprozessor an – [docs/auto](docs/auto/README.md) |
 | `sudo ./install.sh --profile case` | Sound-Koffer: Klangprozessor an, Soundkarte und Live-Eingang am Display wählbar, Fahr-Ansicht per Schalter – [docs/koffer](docs/koffer/README.md) |
 | `sudo ./install.sh --dj` | DJ-Modus: Mixxx mit USB-Controller, Start am Display unter System → DJ-Modus |
+| `sudo ./install.sh --profile screen --screen-server soundpi.local` | Beamer-Pi: zeigt nur das Party-Bild (`/screen`) der Zentrale – Cover, Visualisierung, Liedtext, Diaschau |
 | `sudo ./install.sh --multiroom server` | dieser Soundpi wird Multiroom-Zentrale (Snapcast) – [docs/multiroom](docs/multiroom/README.md) |
 | `sudo ./install.sh --profile satellite --multiroom-server soundpi.local` | Empfänger in einem weiteren Raum (zweiter Pi; ESP32-Variante siehe Doku) |
 | `sudo ./install.sh --profile full` | **Vollpaket:** alle Bausteine werden installiert (Klangprozessor, Fahrzeug-Dienst, Snapcast, Einmessen, Bluetooth-Ausgang, Freisprechen, Music Assistant). Die Betriebsart wird danach am Display gewählt – siehe unten |
@@ -169,6 +170,28 @@ Verkabelung Koffer: Master-Ausgang des Controllers → Live-Eingang des Koffers 
 Verstärker), Kopfhörer an den Controller. **Streaming-Dienste gehen in Mixxx nicht** (Tidal, Spotify):
 Mixxx spielt Dateien. Wer mit dem **Tidal-DJ-Abo** auflegen will, nutzt Serato/VirtualDJ am Laptop und
 den Koffer als Anlage – siehe [docs/dj](docs/dj/README.md).
+
+### Beamer / Party-Bild (`/screen`)
+
+Jeder Soundpi liefert unter `http://<name>.local:8080/screen` ein Vollbild für Beamer oder Fernseher:
+Cover, Titel, Interpret, Fortschritt und „Gleich: …“, dazu Pegel-Balken im Takt. Die Karte
+**System → Beamer / Party-Bild** steuert alles: **Anzeige** (Automatisch = Cover bei Musik, sonst Diaschau
+oder Uhr; Cover; Visualisierung; Liedtext; Diaschau; Uhr), **Farben** (Neon, Warm, Eis, Schwarz-weiß,
+Regenbogen), **Visualisierung** (Balken, Ringe, Funken, Welle, Tunnel) und **Ankündigung** (Text per
+Bildschirmtastatur, erscheint 60 s groß auf dem Beamer, z. B. „Buffet ist eröffnet!“). Liedtexte kommen
+zeitsynchron von [LRCLIB](https://lrclib.net) (frei, ohne Konto; braucht Internet, Treffer werden
+gespeichert). Diaschau: Bilder (JPG/PNG/WebP) nach `/srv/soundpi/pictures` kopieren (Netzlaufwerk
+`\\soundpi\musik` liegt daneben – oder per USB-Stick/`scp`). Mit Klangprozessor kommen die Pegel aus
+CamillaDSP, sonst werden sie zum Takt nachgebildet. Tasten am Beamer-Browser: `1`–`5` Visualisierung,
+`t` Farben, `f` Vollbild.
+
+Drei Wege zum Beamer:
+
+| Weg | Einrichtung |
+|---|---|
+| **Zweiter HDMI-Ausgang** desselben Pi (Pi 4/5 haben zwei Micro-HDMI) | Beamer an HDMI 1, dann **System → Beamer / Party-Bild → Beamer-Fenster an**: ein zweites Chromium-Fenster öffnet sich rechts neben dem Touch-Display (1920×1080). Pi 4 mit Display + Beamer + Streaming wird knapp, Pi 5 schafft es. |
+| **Beamer-Pi** (alter Pi 4, 2 GB reichen) | `sudo ./install.sh --profile screen --screen-server soundpi.local` – nur Kiosk, keine Audio-Dienste; verbindet sich per WebSocket mit der Zentrale. Bild hängt nur noch am WLAN/LAN. |
+| **Fernseher/Beamer mit Browser** oder Laptop | `http://soundpi.local:8080/screen` öffnen, `f` für Vollbild. |
 
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 

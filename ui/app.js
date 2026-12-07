@@ -671,7 +671,7 @@ function initCall() {
 
 /* --- Betriebsart (System) ----------------------------------------------------------- */
 let modeInfo = null, modeSwitch = null, modeTimer = null;
-const MODE_SHORT = { home: "Zuhause", car: "Auto", case: "Koffer", satellite: "Raum-Empfänger", full: "Vollpaket" };
+const MODE_SHORT = { home: "Zuhause", car: "Auto", case: "Koffer", satellite: "Raum-Empfänger", full: "Vollpaket", screen: "Beamer-Pi" };
 const MODULES = [
   ["voice", "Sprachsteuerung (offline)", "Weckwort „Hey Jarvis“, Befehle, Vorlesen – lädt ca. 150 MB Sprachmodelle"],
   ["streaming", "Streaming: Music Assistant", "Spotify, Tidal, YouTube Music am Display – lädt ca. 1 GB"],
@@ -781,6 +781,55 @@ function initService() {
   $("#svc-terminal").onclick = safe(() => serviceAction("terminal"));
   $("#svc-desktop").onclick = safe(() => serviceAction("desktop", "Oberfläche beenden und den Desktop zeigen? Zurück geht es über das Symbol „Soundpi“ auf dem Desktop oder vom Handy aus."));
   $("#svc-kiosk").onclick = safe(() => serviceAction("kiosk"));
+}
+
+/* --- Beamer / Party-Bild (System): /screen steuern ---------------------------------------- */
+let screenCfg = null;
+const SCREEN_MODE_SHORT = { auto: "Automatisch", cover: "Cover", visual: "Visualisierung", lyrics: "Liedtext", text: "Ankündigung", slideshow: "Diaschau", clock: "Uhr" };
+function renderScreen() {
+  if (!screenCfg) return;
+  const s = screenCfg;
+  const chip = (list, key, cur, short) => Object.keys(list).map((k) => `<button data-${key}="${k}" class="${k === cur ? "on" : ""}" title="${esc(list[k])}">${esc(short ? short[k] || k : list[k].split(" (")[0])}</button>`).join("");
+  $("#screen-modes").innerHTML = chip(s.modes, "smode", s.mode, SCREEN_MODE_SHORT);
+  $("#screen-themes").innerHTML = chip(s.themes, "stheme", s.theme);
+  $("#screen-visuals").innerHTML = chip(s.visuals, "svisual", s.visual);
+  const host = netHost ? `${netHost}.local` : (netIp || "<adresse>");
+  $("#screen-info").textContent = `Adresse für Beamer, Fernseher oder zweiten Pi: http://${host}:8080/screen` +
+    `${s.viewers ? ` · ${s.viewers} Anzeige${s.viewers > 1 ? "n" : ""} verbunden` : " · noch keine Anzeige verbunden"}` +
+    ` · Pegel ${s.levels_source === "dsp" ? "vom Klangprozessor" : "zum Takt nachgebildet"}` +
+    ` · Diaschau: ${s.pictures ? `${s.pictures} Bilder` : "keine Bilder"} in ${s.pictures_dir}`;
+  $("#screen-text-off").classList.toggle("hidden", !s.text);
+  $("#screen-text").querySelector("span").textContent = s.text ? `Ankündigung: „${s.text.slice(0, 24)}${s.text.length > 24 ? "…" : ""}“` : "Ankündigung …";
+  $("#screen-window").classList.toggle("on", !!(svc && svc.screen));
+  $("#screen-window").querySelector("span").textContent = svc && svc.screen ? "Beamer-Fenster schließen" : "Beamer am 2. HDMI";
+  $("#screen-note").textContent = "Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
+}
+async function loadScreen() {
+  try { screenCfg = await api("/api/screen"); } catch (e) { screenCfg = null; }
+  renderScreen();
+}
+async function setScreen(body) {
+  screenCfg = await api("/api/screen", body); renderScreen();
+}
+function initScreen() {
+  const pick = (sel, key) => $(sel).addEventListener("click", safe(async (e) => {
+    const b = e.target.closest(`[data-${key}]`); if (!b) return;
+    await setScreen({ [{ smode: "mode", stheme: "theme", svisual: "visual" }[key]]: b.dataset[key] });
+  }));
+  pick("#screen-modes", "smode"); pick("#screen-themes", "stheme"); pick("#screen-visuals", "svisual");
+  $("#screen-text").onclick = safe(async () => {
+    const ask = (opts) => window.osk && window.osk.open ? window.osk.open(opts) : Promise.resolve(prompt(opts.title, opts.value));
+    const text = await ask({ title: "Ankündigung auf dem Beamer (z. B. „Buffet ist eröffnet“)", value: (screenCfg && screenCfg.text) || "" });
+    if (text === null) return;
+    await setScreen({ text, text_seconds: 60 });
+    toast(text ? "Ankündigung läuft 60 Sekunden auf dem Beamer" : "Ankündigung entfernt");
+  });
+  $("#screen-text-off").onclick = safe(() => setScreen({ text: "" }));
+  $("#screen-window").onclick = safe(async () => {
+    const on = !(svc && svc.screen);
+    await serviceAction(on ? "screen-on" : "screen-off", on ? "Zweites Fenster mit dem Party-Bild für einen Beamer am zweiten HDMI-Ausgang öffnen? Es erscheint rechts neben dem Display." : null);
+    renderScreen();
+  });
 }
 
 /* --- DJ-Modus (System): Mixxx mit USB-Controller starten -------------------------------- */
@@ -1239,6 +1288,7 @@ async function loadSystem() {
   modeInfo = info.install || null; modeSwitch = info.mode_switch || null; renderMode();
   loadService();
   loadDj();
+  loadScreen();
   const throttled = info.throttled;
   const rows = [
     ["Temperatur", info.temp != null ? `${info.temp.toFixed(1)} °C` : "–", info.temp > 75],
@@ -1438,6 +1488,7 @@ function init() {
   initDragScroll();
   initMaSetup();
   initDj();
+  initScreen();
   initSlider();
   initTimer();
   initSystem();

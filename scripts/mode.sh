@@ -29,12 +29,12 @@ set -euo pipefail
 
 ETC=/etc/soundpi
 die() { echo "mode.sh: $*" >&2; exit 2; }
-usage="Aufruf: mode.sh [home|car|case|satellite|full] [--dsp|--no-dsp] [--multiroom off|server|client] [--voice|--no-voice] [--streaming|--no-streaming] [--tidal|--no-tidal] [--bluetooth|--no-bluetooth] [--dj|--no-dj] [--full] [--ma-docker]"
+usage="Aufruf: mode.sh [home|car|case|satellite|full|screen] [--dsp|--no-dsp] [--multiroom off|server|client] [--voice|--no-voice] [--streaming|--no-streaming] [--tidal|--no-tidal] [--bluetooth|--no-bluetooth] [--dj|--no-dj] [--full] [--ma-docker]"
 
 [ $# -ge 1 ] || die "$usage"
 MODE=""
 case "$1" in
-  home|car|case|satellite|full) MODE="$1"; shift ;;
+  home|car|case|satellite|full|screen) MODE="$1"; shift ;;
   --*) ;;
   *) die "Unbekannte Betriebsart '$1'" ;;
 esac

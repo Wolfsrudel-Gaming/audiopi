@@ -10,6 +10,7 @@
 #      sudo ./install.sh --profile case       # Sound-Koffer (Klangprozessor, Soundkarte wählbar, Live-Eingang)
 #      sudo ./install.sh --multiroom server   # Zentrale: Musik synchron in weitere Räume
 #      sudo ./install.sh --profile satellite --multiroom-server soundpi.local   # Empfänger-Pi
+#      sudo ./install.sh --profile screen --screen-server soundpi.local      # Beamer-Pi (zeigt /screen der Zentrale)
 #      sudo ./install.sh --profile full       # Vollpaket: alles installieren, Betriebsart am Display wählen
 #
 #  Optionen:
@@ -62,7 +63,7 @@ PIPER_VOICE="de_DE-thorsten-medium"
 
 YES=0; VOICE=1; KIOSK=1; BOOTCFG=1; STREAMING=1; TIDAL=1; BT=1; DJ=0; TARGET_USER="${SUDO_USER:-}"
 UPDATE=0; AUTO_UPDATE=1
-VOICE_CLI=""; KIOSK_CLI=""; STREAMING_CLI=""; TIDAL_CLI=""; BT_CLI=""; DJ_CLI=""; FULL_CLI=""   # Bausteine von der Kommandozeile
+VOICE_CLI=""; KIOSK_CLI=""; STREAMING_CLI=""; TIDAL_CLI=""; BT_CLI=""; DJ_CLI=""; FULL_CLI=""; SCREEN_SERVER_CLI=""   # Bausteine von der Kommandozeile
 PROFILE=""; DSP=""          # leer = aus der letzten Installation übernehmen bzw. Standard
 MULTIROOM=""; MR_SERVER=""
 MA_MODE=""                  # native | docker (leer = automatisch: native auf Trixie/aarch64)
@@ -134,6 +135,7 @@ while [ $# -gt 0 ]; do
     --no-dsp) DSP=0 ;;
     --multiroom) MULTIROOM="${2:-}"; shift ;;
     --multiroom-server) MR_SERVER="${2:-}"; MR_SERVER_SET=1; shift ;;
+    --screen-server) SCREEN_SERVER_CLI="${2:-}"; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) fail "Unbekannte Option: $1 (siehe --help)" ;;
   esac
@@ -166,7 +168,18 @@ fi
 # Profil und Klangprozessor: Kommandozeile > letzte Installation > Standard
 SAVED_PROFILE="$(saved PROFILE)"
 PROFILE="${PROFILE_CLI:-${SAVED_PROFILE:-home}}"
-case "$PROFILE" in home|car|case|satellite|full) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case, satellite oder full)" ;; esac
+case "$PROFILE" in home|car|case|satellite|full|screen) ;; *) fail "Unbekanntes Profil '$PROFILE' (home, car, case, satellite, full oder screen)" ;; esac
+# Beamer-Pi (Profil screen): nur Oberfläche + Kiosk auf das Party-Bild der Zentrale, Bausteine aus,
+# solange sie nicht ausdrücklich gewählt sind
+if [ "$PROFILE" = screen ] && [ "$FIRST_INSTALL" = 1 ]; then
+  [ -z "$VOICE_CLI" ] && VOICE=0; [ -z "$STREAMING_CLI" ] && STREAMING=0; [ -z "$TIDAL_CLI" ] && TIDAL=0
+  [ -z "$BT_CLI" ] && BT=0; [ -z "$DJ_CLI" ] && DJ=0
+fi
+SAVED_SCREEN_SERVER="$(saved SCREEN_SERVER)"
+SCREEN_SERVER="${SCREEN_SERVER_CLI:-$SAVED_SCREEN_SERVER}"
+case "$SCREEN_SERVER" in ""|http://*|https://*) ;; *) SCREEN_SERVER="http://$SCREEN_SERVER" ;; esac
+case "$SCREEN_SERVER" in *[!A-Za-z0-9.:/_-]*) fail "Ungültige Adresse der Zentrale: $SCREEN_SERVER" ;; esac
+case "$SCREEN_SERVER" in http://*:*|https://*:*|"") ;; *) SCREEN_SERVER="$SCREEN_SERVER:8080" ;; esac
 # Vollpaket: einmal "full" installiert = alle Bausteine bleiben da, auch wenn die Betriebsart später wechselt
 FULL=0; { [ "$PROFILE" = full ] || [ "$FULL_CLI" = 1 ] || [ "$(saved FULL)" = 1 ]; } && FULL=1
 # Wird das Vollpaket gerade erst eingerichtet (Erstinstallation mit --profile full oder Nachrüsten mit --full),
@@ -250,7 +263,7 @@ cat <<EOF
       • $( [ $TIDAL = 1 ] && echo "Tidal Connect (inoffiziell, Docker, mit Rückfrage)" || echo "kein Tidal Connect")
       • $( [ $BT = 1 ] && echo "Bluetooth (bluez-alsa): Empfang vom Handy, Lautsprecher/Kopfhörer als Ausgang, Freisprechen (Kernel-Modul snd-aloop)" || echo "kein Bluetooth")
       • $( [ $DJ = 1 ] && echo "DJ-Modus: Mixxx (Paket, ~300 MB) mit USB-Controller, Start am Display" || echo "kein DJ-Modus")
-      • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )$( [ "$PROFILE" = full ] && echo " – Vollpaket: alles installiert, Betriebsart am Display (System → Betriebsart)" )$( [ "$FULL" = 1 ] && [ "$PROFILE" != full ] && echo " (Vollpaket: alle Bausteine bleiben installiert)" )
+      • Profil: ${B}$PROFILE${N}$( [ "$PROFILE" = car ] && echo " – Autoradio: Dienst soundpi-car (Zündung, Verstärker, Lenkradtasten), Fahr-Ansicht" )$( [ "$PROFILE" = case ] && echo " – Sound-Koffer: Soundkarte am Display wählbar, Live-Eingang, Fahr-Ansicht per Schalter" )$( [ "$PROFILE" = satellite ] && echo " – Empfänger in einem weiteren Raum" )$( [ "$PROFILE" = full ] && echo " – Vollpaket: alles installiert, Betriebsart am Display (System → Betriebsart)" )$( [ "$PROFILE" = screen ] && echo " – Beamer-Pi: Kiosk zeigt ${SCREEN_SERVER:-http://soundpi.local:8080}/screen" )$( [ "$FULL" = 1 ] && [ "$PROFILE" != full ] && echo " (Vollpaket: alle Bausteine bleiben installiert)" )
       • $( case "$MULTIROOM" in server) echo "Multiroom-Zentrale: Pakete snapserver + snapclient, /etc/snapserver.conf, /etc/default/snapclient, /etc/asound.conf mit Sendeweg (ca. 0,6 s Verzögerung)" ;; client) echo "Multiroom-Empfänger: Paket snapclient, /etc/default/snapclient (Zentrale: ${MR_SERVER:-automatisch finden})" ;; *) echo "kein Multiroom" ;; esac )
       • $( [ "$DSP" = 1 ] && echo "Klangprozessor CamillaDSP $CDSP_VERSION + Kernel-Modul snd-aloop, /etc/asound.conf mit Loopback" || echo "kein Klangprozessor (Lautstärke direkt am HAT)")
 
@@ -426,6 +439,7 @@ EOF
 install -d -o soundpi -g soundpi -m 0755 "$DATA"
 install -d -m 0755 "$ETC" "$APP" /srv/soundpi
 install -d -o "$TARGET_USER" -g audio -m 2775 "$MUSIC"
+install -d -o "$TARGET_USER" -g audio -m 2775 /srv/soundpi/pictures   # Fotos für die Diaschau am Beamer (/screen)
 if [ ! -e "$TARGET_HOME/Musik" ]; then
   ln -s "$MUSIC" "$TARGET_HOME/Musik"
   chown -h "$TARGET_USER:" "$TARGET_HOME/Musik"
@@ -970,7 +984,7 @@ if [ "$KIOSK" = 1 ]; then
 [Desktop Entry]
 Type=Application
 Name=Soundpi
-Exec=$APP/scripts/kiosk.sh
+Exec=$( [ "$PROFILE" = screen ] && echo "env SOUNDPI_URL=${SCREEN_SERVER:-http://soundpi.local:8080}/screen " )$APP/scripts/kiosk.sh
 X-GNOME-Autostart-enabled=true
 EOF
   chown "$TARGET_USER:" "$AUTOSTART/soundpi-kiosk.desktop"
@@ -1047,6 +1061,7 @@ DSP=$DSP
 MULTIROOM="$MULTIROOM"
 MR_SERVER="$MR_SERVER"
 MA_MODE="$MA_MODE"
+SCREEN_SERVER="$SCREEN_SERVER"
 EOF
 # shellcheck disable=SC2024  # Datei schreibt root, sudo gilt nur für git
 sudo -u "$TARGET_USER" git -C "$REPO_DIR" log -1 --format='{"commit": "%h", "date": "%cs", "subject": "%s"}' \

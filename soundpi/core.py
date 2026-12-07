@@ -48,6 +48,8 @@ from .sidecar import Sidecar
 from .sidecar import routes as sidecar_routes
 from .wishes import Wishes
 from .wishes import routes as wishes_routes
+from .party import Party
+from .party import routes as party_routes
 from .sources import AirplaySource, DemoSource, MpdSource, SpotifySource
 from .sources.bluetooth import BluetoothSource
 from .sources.music_assistant import MusicAssistantSource
@@ -111,6 +113,7 @@ class Soundpi:
         self.screen = Screen(self)   # Beamer-/Party-Bild (/screen)
         self.sidecar = Sidecar(self)  # BPM/Tonart/Lautheit aus <Titel>.soundpi.json (PC-Analyse)
         self.wishes = Wishes(self)    # Wunschbox für Gäste (/wish)
+        self.party = Party(self)      # Party-Modus: Beamer + Auto-DJ + Wunschbox mit einem Schalter
         self.speaker = Speaker(cfg)
         if demo:
             self.sources = [DemoSource()]
@@ -268,6 +271,7 @@ class Soundpi:
             "screen": self.screen.brief(),
             "autodj": self.sidecar.autodj_snapshot(),
             "wishes": self.wishes.brief(),
+            "party": self.party.brief(),
             "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),
@@ -1332,6 +1336,7 @@ def make_app(cfg: dict, demo: bool = False) -> web.Application:
     app.add_routes(screen_routes)
     app.add_routes(sidecar_routes)
     app.add_routes(wishes_routes)
+    app.add_routes(party_routes)
     app.router.add_static("/ui/", UI_DIR, append_version=False)
     app.on_startup.append(soundpi.startup)
     app.on_cleanup.append(soundpi.cleanup)

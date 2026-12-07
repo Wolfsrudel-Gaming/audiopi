@@ -233,6 +233,16 @@ class Assistant:
 
     # -- Bluetooth ------------------------------------------------------------------
 
+    async def _i_party(self, on: bool = True) -> str:
+        snap = await self.app.party.set(on)
+        if not on:
+            return "Party-Modus aus, alles wie vorher."
+        parts = ["Beamer auf Party"]
+        if snap["autodj"].get("on"):
+            parts.append("Auto-DJ an")
+        parts.append("Wunschbox offen")
+        return "Party-Modus an: " + ", ".join(parts) + "."
+
     async def _i_karaoke(self, on: bool = True) -> str:
         try:
             await self.app.sidecar.set_karaoke(on)

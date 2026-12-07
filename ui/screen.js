@@ -39,21 +39,32 @@ function elapsed() {
 let clockOffset = 0;
 function fmt(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
+const VISUALS = ["bars", "rings", "particles", "wave", "tunnel"];
+let partyPhase = 0;                      // Party: Cover und Visualisierung im Wechsel, Visualisierungen rotieren
+function kidsCalm() { return !FIXED_MODE && !!(S && S.kids && S.kids.enabled && SC && SC.kids_calm !== false); }
 function effectiveMode() {
   const m = FIXED_MODE || (SC && SC.mode) || "auto";
   if (SC && SC.text) return "text";
+  if (kidsCalm()) return "clock";          // Kindermodus: ruhiges Bild, keine Visualisierung, keine Wunschbox
   if (m !== "auto") return m;
-  if (playing() || now().status === "pause") return "cover";
+  if (playing() || now().status === "pause") return SC && SC.party && playing() && partyPhase % 2 ? "visual" : "cover";
   return slides.length ? "slideshow" : "clock";
 }
+function currentVisual() {
+  if (SC && SC.party) return VISUALS[(partyPhase >> 1) % VISUALS.length];
+  return (SC && SC.visual) || "bars";
+}
+setInterval(() => { if (SC && SC.party) { partyPhase++; applyState(); } }, 30000);
 
 function applyState() {
   if (!S) return;
   clockOffset = Date.now() / 1000 - S.server_time;
   document.body.dataset.theme = (SC && SC.theme) || "neon";
+  document.body.dataset.boost = SC && SC.boost ? "1" : "";
   const n = now();
   const mode = effectiveMode();
   document.body.dataset.mode = mode;
+  document.body.dataset.calm = kidsCalm() ? "1" : "";
   // Cover/Titel
   $("#title").textContent = n.title || (n.source ? (n.label || n.source) : "Soundpi");
   $("#artist").textContent = n.artist || "";
@@ -87,7 +98,7 @@ function applyState() {
 let wishTick = 0;
 function renderWishbox() {
   const w = S && S.wishes, box = $("#wishbox");
-  const on = !!(w && w.enabled && SC && SC.wishes !== false);
+  const on = !!(w && w.enabled && SC && SC.wishes !== false) && !kidsCalm();
   box.classList.toggle("hidden", !on);
   if (!on) return;
   const img = $("#wish-qr");
@@ -164,15 +175,24 @@ function levelNow() {
   const stale = performance.now() - lastLevelAt > 600;
   const rms = stale ? 0 : ((L.rms[0] || 0) + (L.rms[1] || 0)) / 2;
   const peak = stale ? 0 : Math.max(L.peak[0] || 0, L.peak[1] || 0);
-  const k = (SC && SC.intensity) || 1;
+  // Energie-Kurve aus dem Sidecar: leise Stellen ruhiger, laute wilder (0.55 … 1.3)
+  const energyK = SC && SC.energy !== false && typeof L.energy === "number" ? 0.55 + 0.75 * L.energy : 1;
+  const k = ((SC && SC.intensity) || 1) * energyK;
   smooth += (rms * k - smooth) * 0.35; smoothPeak += (peak * k - smoothPeak) * 0.5;
   const beat = stale ? 0 : (L.beat || 0) * k;
-  return { rms: Math.min(1.2, smooth), peak: Math.min(1.2, smoothPeak), beat };
+  return { rms: Math.min(1.2, smooth), peak: Math.min(1.2, smoothPeak), beat, build: stale ? 0 : (L.build || 0), drop: !stale && !!L.drop };
+}
+let flashUntil = 0, lastFlash = 0;
+function lwf() { return document.body.dataset.boost ? 1.8 : 1; }   // dickere Linien für schwache Beamer
+function drawFlash(w, h, c3, drop) {
+  const t = performance.now();
+  if (drop && t - lastFlash > 1500) { lastFlash = t; flashUntil = t + 320; }
+  if (t < flashUntil) { ctx.globalAlpha = (flashUntil - t) / 320 * 0.55; ctx.fillStyle = c3; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; }
 }
 function draw() {
   requestAnimationFrame(draw);
-  const w = cv.width, h = cv.height; const { rms, peak, beat } = levelNow();
-  const [c1, c2, c3] = colors(); const visual = (SC && SC.visual) || "bars"; const t = performance.now() / 1000;
+  const w = cv.width, h = cv.height; const { rms, peak, beat, build, drop } = levelNow();
+  const [c1, c2, c3] = colors(); const visual = currentVisual(); const t = performance.now() / 1000;
   ctx.clearRect(0, 0, w, h);
   // Pseudo-Spektrum aus Pegel + Takt: tiefe "Bänder" folgen dem Takt, hohe dem Pegel/Spitzen
   for (let i = 0; i < N; i++) {
@@ -185,11 +205,12 @@ function draw() {
   const soft = mode === "cover" || mode === "lyrics" ? 0.55 : 1;
   ctx.globalAlpha = soft;
   if (visual === "bars") drawBars(w, h, c1, c2);
-  else if (visual === "rings") drawRings(w, h, c1, c2, c3, rms, beat, t);
+  else if (visual === "rings") drawRings(w, h, c1, c2, c3, rms, beat, t, build);
   else if (visual === "particles") drawParticles(w, h, c1, c2, c3, rms, beat);
   else if (visual === "wave") drawWave(w, h, c1, c2, rms, beat, t);
-  else drawTunnel(w, h, c1, c2, c3, rms, beat);
+  else drawTunnel(w, h, c1, c2, c3, rms, beat, build);
   ctx.globalAlpha = 1;
+  if (mode !== "clock" && mode !== "slideshow") drawFlash(w, h, c3, drop);   // Drop: kurzer Blitz
   // Cover "atmet" zum Takt
   const cover = $("#cover-wrap") || document.querySelector(".cover-wrap");
   if (cover && !$("#now").classList.contains("hidden")) cover.style.transform = `scale(${1 + beat * 0.035 + rms * 0.01})`;
@@ -205,11 +226,12 @@ function drawBars(w, h, c1, c2) {
     ctx.fillRect(x1, h - v, bw * 0.8, v); ctx.fillRect(x2, h - v, bw * 0.8, v);
   }
 }
-function drawRings(w, h, c1, c2, c3, rms, beat, t) {
+function drawRings(w, h, c1, c2, c3, rms, beat, t, build) {
   const cx = w / 2, cy = h / 2, base = Math.min(w, h) * 0.18;
-  ctx.lineWidth = Math.max(2, w / 240);
+  ctx.lineWidth = Math.max(2, w / 240) * lwf();
   for (let k = 0; k < 6; k++) {
-    const r = base * (1 + k * 0.32) + beat * base * (0.6 - k * 0.08) + Math.sin(t * 1.5 + k) * base * 0.03 + rms * base * 0.4;
+    const r = base * (1 + k * 0.32) + beat * base * (0.6 - k * 0.08) + Math.sin(t * 1.5 + k) * base * 0.03 + rms * base * 0.4
+      + (build || 0) * base * 0.12 * Math.sin(t * 9 + k * 2);   // Aufbau vor dem Drop: Ringe zittern
     ctx.strokeStyle = [c1, c2, c3][k % 3]; ctx.globalAlpha = (0.85 - k * 0.12) * (document.body.dataset.mode === "cover" ? 0.5 : 1);
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
   }
@@ -232,7 +254,7 @@ function drawParticles(w, h, c1, c2, c3, rms, beat) {
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w / 2, h / 2, r * 3, 0, 6.28); ctx.fill();
 }
 function drawWave(w, h, c1, c2, rms, beat, t) {
-  ctx.lineWidth = Math.max(3, w / 200);
+  ctx.lineWidth = Math.max(3, w / 200) * lwf();
   for (let k = 0; k < 3; k++) {
     ctx.strokeStyle = k === 1 ? c2 : c1; ctx.globalAlpha = 0.9 - k * 0.25; ctx.beginPath();
     for (let x = 0; x <= w; x += 8) {
@@ -244,9 +266,9 @@ function drawWave(w, h, c1, c2, rms, beat, t) {
   }
   ctx.globalAlpha = 1;
 }
-function drawTunnel(w, h, c1, c2, c3, rms, beat) {
-  tunnel = (tunnel + 0.004 + beat * 0.02 + rms * 0.01) % 1;
-  const cx = w / 2, cy = h / 2; ctx.lineWidth = Math.max(2, w / 300);
+function drawTunnel(w, h, c1, c2, c3, rms, beat, build) {
+  tunnel = (tunnel + 0.004 + beat * 0.02 + rms * 0.01 + (build || 0) * 0.03) % 1;   // Aufbau: Tunnel beschleunigt
+  const cx = w / 2, cy = h / 2; ctx.lineWidth = Math.max(2, w / 300) * lwf();
   for (let k = 0; k < 14; k++) {
     const z = ((k / 14 + tunnel) % 1); const s = Math.pow(z, 2.2); const rw = w * 0.9 * s, rh = h * 0.9 * s;
     ctx.strokeStyle = [c1, c2, c3][k % 3]; ctx.globalAlpha = Math.min(1, z * 1.2) * 0.8;
@@ -257,9 +279,11 @@ function drawTunnel(w, h, c1, c2, c3, rms, beat) {
 
 /* --- Tasten (nur zum Ausprobieren am PC) --------------------------------------------- */
 document.addEventListener("keydown", (e) => {
-  const vis = ["bars", "rings", "particles", "wave", "tunnel"], themes = ["neon", "warm", "ice", "mono", "rainbow"];
+  const vis = VISUALS, themes = ["neon", "warm", "ice", "mono", "rainbow", "contrast"];
   if (e.key >= "1" && e.key <= "5") post({ visual: vis[+e.key - 1] });
   if (e.key === "t") post({ theme: themes[(themes.indexOf(document.body.dataset.theme) + 1) % themes.length] });
+  if (e.key === "b") post({ boost: !(SC && SC.boost) });
+  if (e.key === "p") fetch("/api/party", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: !(S && S.party && S.party.on) }) }).catch(() => {});
   if (e.key === "f") document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
 });
 function post(body) { fetch("/api/screen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {}); }

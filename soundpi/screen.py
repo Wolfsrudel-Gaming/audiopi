@@ -29,11 +29,13 @@ MODES = {"auto": "Automatisch (Cover + Visualisierung, sonst Uhr/Diaschau)", "co
          "visual": "Nur Visualisierung", "lyrics": "Liedtext", "text": "Ankündigung", "slideshow": "Diaschau",
          "clock": "Uhr"}
 THEMES = {"neon": "Neon (türkis/magenta)", "warm": "Warm (orange/rot)", "ice": "Eis (blau/weiß)",
-          "mono": "Schwarz-weiß", "rainbow": "Regenbogen (wandert)"}
+          "mono": "Schwarz-weiß", "rainbow": "Regenbogen (wandert)",
+          "contrast": "Kontrast (weiß/gelb, für schwache Beamer)"}
 VISUALS = {"bars": "Balken", "rings": "Ringe", "particles": "Funken", "wave": "Welle", "tunnel": "Tunnel"}
 PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 DEFAULTS = {"mode": "auto", "theme": "neon", "visual": "bars", "text": "", "text_until": 0.0, "clock": True,
-            "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True}
+            "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True,
+            "boost": False, "kids_calm": True, "energy": True, "party": False}
 LRC_LINE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
 DEMO_LYRICS = [(0.0, "Soundpi – Demo"), (4.0, "Dieser Text läuft zeitsynchron mit"), (8.0, "zum Takt der Musik"),
                (12.0, "Zeile für Zeile, wie Karaoke"), (16.0, "Liedtexte kommen von LRCLIB"), (20.0, "(frei, ohne Konto)")]
@@ -70,6 +72,7 @@ class Screen:
         self.subscribers: set[web.WebSocketResponse] = set()
         self._pump: asyncio.Task | None = None
         self._lyrics_cache: dict[str, dict] = {}
+        self._energy_prev: float | None = None
 
     # -- Einstellungen -------------------------------------------------------------
     def _load(self) -> None:
@@ -105,7 +108,7 @@ class Screen:
             seconds = data.get("text_seconds")
             s["text_until"] = (time.time() + max(3, min(3600, float(seconds)))) if s["text"] and seconds else \
                 (time.time() + 3600 * 24 if s["text"] else 0.0)
-        for key in ("clock", "lyrics", "show_next", "wishes"):
+        for key in ("clock", "lyrics", "show_next", "wishes", "boost", "kids_calm", "energy", "party"):
             if key in data:
                 s[key] = bool(data[key])
         if "slideshow_seconds" in data:
@@ -160,6 +163,18 @@ class Screen:
         phase = ((elapsed - offset) * bpm / 60.0) % 1.0
         beat = math.exp(-phase * 7.0) if playing else 0.0
         out = {"beat": round(beat, 3), "bpm": bpm, "playing": playing, "source": "synth", "t": elapsed}
+        energy = 1.0
+        if self.settings.get("energy", True) and playing:
+            en = self.app.sidecar.energy_at(now.get("file") or "", elapsed) if hasattr(self.app, "sidecar") else None
+            if en:
+                energy = en["energy"]
+                # drop: deutlicher Energiesprung in den gerade begonnenen Abschnitt (erste 0,4 s)
+                prev_rise = energy - (self._energy_prev if self._energy_prev is not None else energy)
+                out.update(energy=energy, ahead=en["ahead"], build=round(max(0.0, min(1.0, en["rise"] * 2.5)), 3),
+                           drop=bool(prev_rise >= 0.25 and en["in_step"] < 0.4))
+                self._energy_prev = energy if en["in_step"] >= 0.4 else self._energy_prev
+                if self._energy_prev is None:
+                    self._energy_prev = energy
         if self._dsp_ready():
             try:
                 rms = await asyncio.wait_for(self.app.dsp.client.playback_rms(), 0.3)
@@ -174,9 +189,9 @@ class Screen:
             out.update(rms=[0.0, 0.0], peak=[0.0, 0.0])
             return out
         bar = (elapsed * bpm / 60.0 / 4.0) % 1.0           # Takt-Verlauf für etwas Bewegung
-        base = 0.35 + 0.15 * math.sin(bar * 2 * math.pi)
-        l = base + 0.45 * beat + random.uniform(-0.04, 0.04)
-        r = base + 0.45 * beat + random.uniform(-0.04, 0.04)
+        base = (0.35 + 0.15 * math.sin(bar * 2 * math.pi)) * (0.4 + 0.6 * energy)
+        l = base + 0.45 * beat * (0.5 + 0.5 * energy) + random.uniform(-0.04, 0.04)
+        r = base + 0.45 * beat * (0.5 + 0.5 * energy) + random.uniform(-0.04, 0.04)
         out.update(rms=[round(max(0.0, min(1.0, l)), 3), round(max(0.0, min(1.0, r)), 3)],
                    peak=[round(min(1.0, l + 0.2), 3), round(min(1.0, r + 0.2), 3)])
         return out
@@ -283,7 +298,8 @@ async def screen_get(request):
 
 @routes.post("/api/screen")
 async def screen_set(request):
-    """{"mode", "theme", "visual", "text", "text_seconds", "clock", "slideshow_seconds", "intensity", "lyrics"}"""
+    """{"mode", "theme", "visual", "text", "text_seconds", "clock", "slideshow_seconds", "intensity", "lyrics",
+    "show_next", "wishes", "boost", "kids_calm", "energy", "party"}"""
     try:
         data = await request.json()
     except ValueError:

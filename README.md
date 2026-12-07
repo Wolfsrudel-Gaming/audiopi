@@ -239,6 +239,26 @@ QR-Code dessen Adresse; der Beamer blendet die Ecke aus, wenn die Wunschbox gesc
 **System → Beamer / Party-Bild → Wunschbox auf dem Beamer** aus ist. Gäste sehen die letzten 20 Wünsche
 mit Status (offen, eingereiht, erledigt), aber keine Namen anderer Geräte oder Dateinamen.
 
+### Party-Modus, kleiner Beamer, Energie-Kurve
+
+**Party-Modus** ist ein Schalter für alles auf einmal: Pille **Party** unter Jetzt, Knopf **Party-Modus** in der
+Beamer-Karte oder „Party-Modus an“ per Sprache. Der Beamer wechselt alle 30 s zwischen Cover und
+Visualisierung und rotiert dabei durch alle fünf Visualisierungen, Intensität hoch, „Danach: …“ und die
+Wunschbox-Ecke sind an; Auto-DJ läuft (wenn Sidecars da sind) und die Wunschbox ist geöffnet. **Party-Modus
+beenden** stellt alle vorherigen Einstellungen zurück (gemerkt in `/var/lib/soundpi/party.json`).
+
+**Kleiner Beamer: mehr Kontrast** (Beamer-Karte, Taste `b` am Beamer-Browser) holt aus einem schwachen
+Beamer mehr heraus: reines Schwarz statt Farbverlauf und unscharfem Cover (dunkle Flächen fressen nur
+Licht), kräftigere Farben, dickere Linien, harte Textschatten. Dazu passt das Farbschema **Kontrast**
+(weiß/gelb/cyan). Tipp: im Beamer-Menü den Modus „Dynamisch/Hell“ und Lichtpegel „Hoch“ wählen.
+
+**Energie-Kurve:** Titel mit Sidecar (siehe oben) tragen ihren Lautheitsverlauf je 2 s. Der Beamer nutzt
+ihn: leise Stellen bleiben ruhig, laute werden wild, vor einem Aufbau zittern die Ringe und der Tunnel
+beschleunigt, beim Drop blitzt das Bild kurz auf. Abschaltbar über `POST /api/screen {"energy": false}`.
+
+**Kindermodus auf dem Beamer:** Ist der Kindermodus an, zeigt der Beamer ein ruhiges, dunkles Bild mit Uhr –
+keine Visualisierung, keine Wunschbox (`{"kids_calm": false}` schaltet das ab).
+
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 
 Das 64-bit-Raspberry-Pi-OS-Image startet auf Pi 4 und Pi 5 gleichermaßen; der Datenträger
@@ -335,6 +355,7 @@ Mikrofon-Symbol tippen.
 | Bluetooth | „Bluetooth koppeln“, „Bluetooth trennen“ |
 | Telefon | „Anruf annehmen“, „Rangehen“, „Auflegen“, „Anruf ablehnen“, „Wahlwiederholung“ |
 | Karaoke | „Gesang raus“, „Karaoke“, „Karaoke aus“, „Gesang wieder rein“ (nur bei Titeln mit Karaoke-Datei) |
+| Party | „Party-Modus an“, „lass uns feiern“, „Party aus“ (Beamer, Auto-DJ, Wunschbox auf einmal) |
 | Steuerung | „Stopp“, „Pause“, „Weiter“, „Nächstes Lied“, „Vorheriges Lied“ |
 | Lautstärke | „Lauter“, „Viel leiser“, „Lautstärke auf vierzig“, „Stumm“ |
 | Timer | „Stell einen Timer auf fünf Minuten“, „Timer eine halbe Stunde“, „Wie lange noch?“, „Timer abbrechen“ |

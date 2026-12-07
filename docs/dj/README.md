@@ -127,7 +127,15 @@ Drei Wege (alle dieselbe Seite):
   aus der Bibliothek, am Display **Musik → Wünsche** mit Einreihen/Erledigt; Beamer zeigt die letzten
   offenen Wünsche im Wechsel. 15 s Sperre je Handy, Wunschbox schließbar.
 
-Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-Anzeige.
+- **Party-Modus:** ein Schalter (Pille unter Jetzt, Beamer-Karte, Sprache) für Beamer (Cover/Visualisierung im
+  Wechsel, Visualisierungen rotieren, Intensität 1,4), Auto-DJ und Wunschbox; „beenden“ stellt alles zurück.
+- **Kleiner Beamer:** Boost (reines Schwarz, kräftige Farben, dicke Linien) + Farbschema Kontrast – für den
+  kleinen LED-Beamer im hellen Raum.
+- **Energie-Kurve:** Sidecar-Lautheit je 2 s steuert Intensität, Aufbau (Ringe zittern, Tunnel beschleunigt)
+  und Drop (Blitz).
+- **Kinder-Ruhebild:** Kindermodus an → Beamer zeigt nur Uhr, gedimmt.
+
+Noch nicht gebaut: Videos, WebGL-Shader, Stems-Anzeige.
 
 ## 5. Reihenfolge (Vorschlag)
 

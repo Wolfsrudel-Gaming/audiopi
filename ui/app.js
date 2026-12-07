@@ -108,6 +108,7 @@ function applyState(st) {
   if (st.ui && st.ui.accent) document.documentElement.style.setProperty("--accent", st.ui.accent);
   renderNow();
   renderWishBadge();
+  renderParty();
   renderVolume();
   renderVoice(prev);
   renderTimers();
@@ -227,6 +228,7 @@ function renderNext(n) {
   else t.textContent = a.on ? "Auto-DJ reiht kurz vor dem Ende einen passenden Titel ein." : "";
 }
 function initAutoDj() {
+  $("#np-party").onclick = safe(toggleParty);
   $("#np-karaoke").onclick = safe(async () => {
     const on = !(S.now && S.now.karaoke_on);
     await api("/api/sidecar/karaoke", { on });
@@ -257,6 +259,18 @@ async function loadMatching(file) {
   if (S && S.now) renderNext(S.now);
 }
 /* --- Wunschbox (Gastgeber-Seite) --------------------------------------------------- */
+function renderParty() {
+  const on = !!(S && S.party && S.party.on);
+  const b = $("#np-party");
+  if (b) { b.classList.toggle("active", on); b.textContent = on ? "Party läuft" : "Party"; }
+  const c = $("#screen-party");
+  if (c) { c.classList.toggle("on", on); c.querySelector("span").textContent = on ? "Party-Modus beenden" : "Party-Modus"; }
+}
+async function toggleParty() {
+  const on = !(S && S.party && S.party.on);
+  const r = await api("/api/party", { on });
+  toast(on ? `Party: Beamer${r.autodj && r.autodj.on ? ", Auto-DJ" : ""}, Wunschbox` : "Party-Modus aus – alles wie vorher");
+}
 function renderWishBadge() {
   const w = S && S.wishes;
   const b = $("#lib-wishes-n");
@@ -977,9 +991,11 @@ function renderScreen() {
   $("#screen-text-off").classList.toggle("hidden", !s.text);
   $("#screen-text").querySelector("span").textContent = s.text ? `Ankündigung: „${s.text.slice(0, 24)}${s.text.length > 24 ? "…" : ""}“` : "Ankündigung …";
   $("#screen-wishes").classList.toggle("on", s.wishes !== false);
+  $("#screen-boost").classList.toggle("on", !!s.boost);
+  renderParty();
   $("#screen-window").classList.toggle("on", !!(svc && svc.screen));
   $("#screen-window").querySelector("span").textContent = svc && svc.screen ? "Beamer-Fenster schließen" : "Beamer am 2. HDMI";
-  $("#screen-note").textContent = "Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
+  $("#screen-note").textContent = "Party-Modus: Cover und Visualisierung im Wechsel, Visualisierungen rotieren, Auto-DJ und Wunschbox an – „beenden“ stellt alles zurück. „Kleiner Beamer“: reines Schwarz, kräftige Farben, dicke Linien; dazu das Farbschema Kontrast. Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
 }
 async function loadScreen() {
   try { screenCfg = await api("/api/screen"); } catch (e) { screenCfg = null; }
@@ -1003,6 +1019,8 @@ function initScreen() {
   });
   $("#screen-text-off").onclick = safe(() => setScreen({ text: "" }));
   $("#screen-wishes").onclick = safe(() => setScreen({ wishes: !(screenCfg && screenCfg.wishes !== false) }));
+  $("#screen-boost").onclick = safe(() => setScreen({ boost: !(screenCfg && screenCfg.boost) }));
+  $("#screen-party").onclick = safe(async () => { await toggleParty(); await loadScreen(); });
   $("#screen-window").onclick = safe(async () => {
     const on = !(svc && svc.screen);
     await serviceAction(on ? "screen-on" : "screen-off", on ? "Zweites Fenster mit dem Party-Bild für einen Beamer am zweiten HDMI-Ausgang öffnen? Es erscheint rechts neben dem Display." : null);

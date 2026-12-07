@@ -137,6 +137,11 @@ def parse(raw: str) -> Intent:
                                           and _has(text, "anrufen", "anruf", "wählen", "nummer")):
         return intent("call_redial")
 
+    # --- Party-Modus --------------------------------------------------------
+    if _has(text, "party", "partymodus", "party-modus", "partymode", "feiern"):
+        off = _has(text, "aus", "beenden", "stopp", "stop", "vorbei", "ende", "schluss")
+        return intent("party", on=not off)
+
     # --- Karaoke ----------------------------------------------------------
     if _has(text, "karaoke", "gesang raus", "ohne gesang", "instrumental", "gesang weg"):
         off = _has(text, "aus", "beenden", "stopp", "stop", "wieder rein", "mit gesang")

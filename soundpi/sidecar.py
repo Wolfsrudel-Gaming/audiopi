@@ -58,14 +58,35 @@ def _demo_waveform(seed: str, n: int = 240) -> list[int]:
     return [int(round(100 * v / top)) for v in out]
 
 
+def _demo_energy(seed: str, duration: float = 214.0, step: float = 2.0) -> list[int]:
+    """Energie je 2 s für die Demo: leises Intro, Aufbau, „Drop“ bei etwa einem Drittel, voller Mittelteil, Ausklang."""
+    n = max(1, int(duration / step))
+    wave = _demo_waveform(seed, n)
+    out = []
+    for i, v in enumerate(wave):
+        x = i / n
+        if x < 0.2:
+            env = 0.3 + 0.3 * x / 0.2                      # Aufbau
+        elif x < 0.32:
+            env = 0.45 + 0.5 * (x - 0.2) / 0.12            # Steigerung bis zum Drop
+        elif x < 0.85:
+            env = 1.0
+        else:
+            env = 1.0 - 0.6 * (x - 0.85) / 0.15
+        out.append(int(round(min(100, max(5, env * (60 + 0.4 * v))))))
+    return out
+
+
 for _k, _v in DEMO.items():
     _v.setdefault("waveform", _demo_waveform(_k))
     _v.setdefault("duration", 214.0)
+    _v.setdefault("energy", _demo_energy(_k))
     _v.setdefault("intro_end", 24.0)
     _v.setdefault("outro_start", 184.0)
     _v.setdefault("beat_offset", 0.2)
 
 KARAOKE_MARK = ".karaoke"
+ENERGY_STEP = 2.0          # Sekunden je Energie-Wert im Sidecar (analyse.py energy_curve)
 FIELDS = ("bpm", "bpm_confidence", "beat_offset", "key", "camelot", "key_confidence", "lufs", "peak_db",
           "gain_db", "intro_end", "outro_start", "stems")
 
@@ -212,6 +233,27 @@ class Sidecar:
             if file != orig:
                 out["original"] = orig
         return out
+
+    def energy_at(self, file: str, t: float, ahead: float = 8.0) -> dict | None:
+        """Energie des Titels an Stelle t (0..1) + Blick nach vorn: {"energy", "ahead", "step", "rise"}.
+
+        `energy` im Sidecar ist RMS je ENERGY_STEP s (0..100). `rise` = Energiesprung zum nächsten
+        Abschnitt (positiv = Drop/Aufbau kommt), `ahead` = Mittel der nächsten `ahead` Sekunden.
+        """
+        if not file:
+            return None
+        data = self.load(self.original_for(file))
+        curve = (data or {}).get("energy")
+        if not curve or not isinstance(curve, list):
+            return None
+        n = len(curve)
+        i = max(0, min(n - 1, int(t / ENERGY_STEP)))
+        cur = float(curve[i]) / 100.0
+        k = max(1, int(ahead / ENERGY_STEP))
+        nxt = curve[i + 1: i + 1 + k] or [curve[i]]
+        return {"energy": round(cur, 3), "ahead": round(sum(nxt) / len(nxt) / 100.0, 3),
+                "rise": round(float(nxt[0]) / 100.0 - cur, 3), "step": ENERGY_STEP,
+                "in_step": round(t - i * ENERGY_STEP, 2)}
 
     # -- Index / passende Titel -----------------------------------------------------------
     def index(self, force: bool = False) -> dict[str, dict]:

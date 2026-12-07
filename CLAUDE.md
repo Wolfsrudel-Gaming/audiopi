@@ -123,7 +123,7 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
-│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox)
+│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox), party.py (Party-Modus)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
 │                          #   screen.* Beamer/Party-Bild (/screen), wish.html Gäste-Wunschbox (/wish)
@@ -274,6 +274,18 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `DELETE /api/wishes/{id}`; Einreihen = `Sidecar.play(file, enqueue=True)`. `state.wishes = brief()` (open, total,
   latest 3 offene), Display-Knopf `#lib-wishes` mit Zähler + Dialog `#wish-dialog`; Beamer `#wishbox` (QR + letzter
   Wunsch im Wechsel), ausblendbar über `screen.json → wishes`.
+- **Party-Modus / Beamer-Boost / Energie** (`soundpi/party.py`): `Party.set(on, visual, theme)` merkt vorherige
+  Beamer-Einstellungen (SCREEN_KEYS), Auto-DJ und Wunschbox in `data_dir/party.json → before`, setzt
+  `PARTY_SCREEN` (mode auto, intensity 1.4, show_next, wishes, party, lyrics), `set_autodj(on=True)` nur wenn
+  `available`, `wishes.update_settings(enabled)`; aus → alles zurück. `GET/POST /api/party`, `state.party`
+  (on, since), Intent `party(on)` → `_i_party`, Pille `#np-party`, Knopf `#screen-party`. screen.json neu:
+  `boost` (CSS `body[data-boost]`: Hintergründe aus, contrast/saturate-Filter, `lwf()` dickere Linien),
+  `kids_calm` (Kindermodus an → `effectiveMode()` = clock, `body[data-calm]`, Wunschbox aus), `energy`,
+  `party` (screen.js: alle 30 s `partyPhase++`, Cover ↔ Visualisierung, `currentVisual()` rotiert), Theme
+  `contrast`. Energie: `Sidecar.energy_at(file, t)` (Kurve `energy[]` je ENERGY_STEP = 2 s, Karaoke → Original)
+  → `Screen.levels()` skaliert synthetische Pegel und sendet `energy/ahead/build/drop` (drop = Sprung ≥ 0,25 in den
+  ersten 0,4 s eines Abschnitts); screen.js: Intensität ×(0,55 + 0,75·energy), `build` → Ringe zittern/Tunnel
+  schneller, `drop` → Blitz (`drawFlash`). Demo-Sidecars haben `_demo_energy` (Aufbau, Drop bei ~1/3).
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -414,6 +426,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Wunschbox: Gäste-Seite `/wish` per QR-Code (Beamer-Ecke, Dialog Musik → Wünsche), Treffer aus der Bibliothek,
       Einreihen/Erledigt am Display, Ratenbegrenzung, Hotspot-Adresse (2026-12-07; pytest inkl. MPD-Dateinamensuche
       gegen echten mpd, Handy-/Touch-/Beamer-Ansicht in Chromium)
+- [x] Party-Modus (ein Schalter für Beamer, Auto-DJ, Wunschbox; Rückstellung), Beamer-Boost „Kleiner Beamer“ +
+      Farbschema Kontrast, Energie-Kurve aus Sidecars (Aufbau/Drop), Kinder-Ruhebild auf dem Beamer (2026-12-07;
+      pytest, Beamer-Ansichten 1920×1080 und Touch 1024×600 in Chromium)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

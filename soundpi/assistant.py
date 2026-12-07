@@ -233,6 +233,25 @@ class Assistant:
 
     # -- Bluetooth ------------------------------------------------------------------
 
+    async def _i_wishes(self, on: bool = True) -> str:
+        w = self.app.wishes
+        w.update_settings({"enabled": on})
+        if not on:
+            return "Die Wunschbox ist zu."
+        b = w.brief()
+        return "Die Wunschbox ist offen" + (f", {b['open']} Wünsche warten." if b["open"] else ". Der QR-Code steht auf dem Beamer.")
+
+    async def _i_wish_queue(self) -> str:
+        try:
+            item = await self.app.wishes.queue_next()
+        except ValueError as exc:
+            return f"Einreihen hat nicht geklappt: {exc}"
+        if not item:
+            return "Kein offener Wunsch mit passendem Titel."
+        m = (item.get("matches") or [{}])[0]
+        who = f" von {item['name']}" if item.get("name") else ""
+        return f"Eingereiht: {m.get('title') or item['text']}{who}."
+
     async def _i_party(self, on: bool = True) -> str:
         snap = await self.app.party.set(on)
         if not on:

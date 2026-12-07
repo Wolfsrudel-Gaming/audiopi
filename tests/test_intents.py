@@ -98,3 +98,15 @@ def test_bluetooth_intents(text, name):
 def test_karaoke_intents(text, on):
     i = parse(text)
     assert i.name == "karaoke" and i.slots == {"on": on}
+
+
+@pytest.mark.parametrize("text,name,slots", [
+    ("wunschbox auf", "wishes", {"on": True}),
+    ("mach die wunschbox zu", "wishes", {"on": False}),
+    ("wunschbox schließen", "wishes", {"on": False}),
+    ("nächsten wunsch einreihen", "wish_queue", {}),
+    ("spiel den wunsch", "wish_queue", {}),
+])
+def test_wish_intents(text, name, slots):
+    i = parse(text)
+    assert i.name == name and i.slots == slots

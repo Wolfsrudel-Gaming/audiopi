@@ -223,7 +223,8 @@ function renderNext(n) {
   $("#np-autodj").classList.toggle("active", !!a.on);
   $("#np-autodj").classList.toggle("hidden", !a.available);
   const t = $("#np-next-text");
-  if (n.next_title) t.innerHTML = `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}`;
+  const wishBy = S.wishes && S.wishes.queued && n.next_file ? S.wishes.queued[n.next_file] : "";
+  if (n.next_title) t.innerHTML = `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}${wishBy ? ` · Wunsch von ${esc(wishBy)}` : ""}`;
   else if (matchItems.length) t.textContent = "Passt danach:";
   else t.textContent = a.on ? "Auto-DJ reiht kurz vor dem Ende einen passenden Titel ein." : "";
 }

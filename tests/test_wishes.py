@@ -241,3 +241,32 @@ def test_wish_queue_streaming_without_ma(tmp_path):
     item["matches"] = [{"uri": "tidal://track/1", "title": "x", "source": "streaming"}]
     with pytest.raises(ValueError, match="nicht verbunden"):
         aio.run(w.queue(item["id"]))
+
+
+def test_wish_voice_and_queued_credit(env):
+    c, loop, sp, tmp = env
+
+    async def go():
+        _, reply = await sp.assistant.handle("wunschbox zu")
+        assert reply == "Die Wunschbox ist zu." and sp.wishes.settings["enabled"] is False
+        _, reply = await sp.assistant.handle("wunschbox auf")
+        assert reply.startswith("Die Wunschbox ist offen") and sp.wishes.settings["enabled"] is True
+        _, reply = await sp.assistant.handle("nächsten wunsch einreihen")
+        assert reply == "Kein offener Wunsch mit passendem Titel."
+        await c.post("/api/wish", json={"text": "unbekannt"})
+        sp.wishes._last_by.clear()
+        await c.post("/api/wish", json={"text": "nachtzug", "name": "Anna"})
+        sp.wishes._last_by.clear()
+        r = await (await c.post("/api/wish", json={"text": "morgenlicht", "name": "Ben"})).json()
+        await c.post(f"/api/wish/{r['id']}/vote")          # Ben hat eine Stimme → kommt zuerst dran
+        _, reply = await sp.assistant.handle("nächsten wunsch einreihen")
+        assert reply == "Eingereiht: Morgenlicht von Ben."
+        st = sp.state()
+        assert st["wishes"]["queued"] == {"Die Wellenreiter/Küstenstraße/Morgenlicht.flac": "Ben"}
+        assert st["now"]["next_file"] == "Die Wellenreiter/Küstenstraße/Morgenlicht.flac"
+        _, reply = await sp.assistant.handle("spiel den wunsch")
+        assert reply == "Eingereiht: Nachtzug von Anna."
+        _, reply = await sp.assistant.handle("nächsten wunsch einreihen")
+        assert reply == "Kein offener Wunsch mit passendem Titel."
+
+    loop.run_until_complete(go())

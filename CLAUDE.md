@@ -277,8 +277,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   (je sha1(Absender) einmal, nur offene Wünsche, `voters` nie nach außen – `host_view()`), `brief()["top"]` =
   offener Wunsch mit den meisten Stimmen (Beamer-Ecke zeigt ihn im Wechsel), Gäste-/Display-Liste nach Stimmen. Gastgeber: `GET /api/wishes`, `POST /api/wishes/settings|clear|{id}/queue|{id}/status`,
   `DELETE /api/wishes/{id}`; Einreihen = `Sidecar.play(file, enqueue=True)`. `state.wishes = brief()` (open, total,
-  latest 3 offene), Display-Knopf `#lib-wishes` mit Zähler + Dialog `#wish-dialog`; Beamer `#wishbox` (QR + letzter
-  Wunsch im Wechsel), ausblendbar über `screen.json → wishes`.
+  latest 3 offene, `queued` {file|uri → Gastname} → „Danach: … · Wunsch von Anna“ in app.js/screen.js), Display-Knopf
+  `#lib-wishes` mit Zähler + Dialog `#wish-dialog`; Beamer `#wishbox` (QR + letzter Wunsch im Wechsel), ausblendbar über
+  `screen.json → wishes`. Intents `wishes(on)` → `_i_wishes`, `wish_queue` → `Wishes.queue_next()` (meiste Stimmen, dann
+  ältester offener Wunsch mit Treffer). Beamer-Bildrate: screen.js `watchFps()` misst alle 2 s, < 24 fps zweimal in Folge
+  → Canvas-Breite 1920 → 1280 → 960 (`?width=` fest, `?fps=1` Anzeige in `#corner-fps`).
 - **Party-Modus / Beamer-Boost / Energie** (`soundpi/party.py`): `Party.set(on, visual, theme)` merkt vorherige
   Beamer-Einstellungen (SCREEN_KEYS), Auto-DJ und Wunschbox in `data_dir/party.json → before`, setzt
   `PARTY_SCREEN` (mode auto, intensity 1.4, show_next, wishes, party, lyrics), `set_autodj(on=True)` nur wenn
@@ -452,6 +455,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - [x] Party-Modus (ein Schalter für Beamer, Auto-DJ, Wunschbox; Rückstellung), Beamer-Boost „Kleiner Beamer“ +
       Farbschema Kontrast, Energie-Kurve aus Sidecars (Aufbau/Drop), Kinder-Ruhebild auf dem Beamer (2026-12-07;
       pytest, Beamer-Ansichten 1920×1080 und Touch 1024×600 in Chromium)
+- [x] Feinschliff: Wünsche hinter „Danach“ mit Gastname, Sprachbefehle Wunschbox auf/zu + „nächsten Wunsch einreihen“,
+      Beamer passt Canvas-Breite an die Bildrate an, Bildschirmfotos der neuen Ansichten im README (2026-12-07; pytest,
+      Beamer + Touch in Chromium)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

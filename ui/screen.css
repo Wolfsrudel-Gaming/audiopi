@@ -52,6 +52,7 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .times { font-size: 2.4vh; color: var(--dim); margin-top: 1.2vh; font-variant-numeric: tabular-nums; }
 .next { font-size: 2.4vh; color: var(--dim); margin-top: 3vh; }
 .next b { color: var(--ink); }
+.next i { font-style: normal; color: var(--c1); }
 
 .lyrics { position: fixed; left: 0; right: 0; bottom: 6vh; z-index: 3; text-align: center; padding: 0 6vw; }
 .now ~ .lyrics.with-now { bottom: 4vh; }

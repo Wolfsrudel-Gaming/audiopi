@@ -142,6 +142,14 @@ def parse(raw: str) -> Intent:
         off = _has(text, "aus", "beenden", "stopp", "stop", "vorbei", "ende", "schluss")
         return intent("party", on=not off)
 
+    # --- Wunschbox ----------------------------------------------------------
+    if _has(text, "wunschbox", "wunschliste", "wünsche", "wunsch"):
+        if _has(text, "einreihen", "abspielen", "spielen", "spiel", "nächster", "nächsten", "erfüllen", "dran"):
+            return intent("wish_queue")
+        if _has(text, "zu", "schließen", "schliessen", "aus", "sperren", "dicht"):
+            return intent("wishes", on=False)
+        return intent("wishes", on=True)
+
     # --- Karaoke ----------------------------------------------------------
     if _has(text, "karaoke", "gesang raus", "ohne gesang", "instrumental", "gesang weg"):
         off = _has(text, "aus", "beenden", "stopp", "stop", "wieder rein", "mit gesang")

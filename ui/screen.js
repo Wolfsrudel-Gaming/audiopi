@@ -80,7 +80,8 @@ function applyState() {
     if (coverLoaded !== n.cover) { coverLoaded = n.cover; img.src = n.cover; $("#bg").style.backgroundImage = `url("${n.cover.replace(/"/g, "%22")}")`; }
     img.classList.remove("hidden"); fb.classList.add("hidden"); $("#bg").classList.add("on");
   } else { img.classList.add("hidden"); fb.classList.remove("hidden"); $("#bg").classList.remove("on"); coverLoaded = ""; }
-  $("#next").innerHTML = SC && SC.show_next && n.next_title ? `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}` : "";
+  const wishBy = S.wishes && S.wishes.queued && n.next_file ? S.wishes.queued[n.next_file] : "";
+  $("#next").innerHTML = SC && SC.show_next && n.next_title ? `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}${wishBy ? ` <i>· Wunsch von ${esc(wishBy)}</i>` : ""}` : "";
   // Abschnitte
   const showNow = mode === "cover" || (mode === "lyrics" && !lyrics.synced.length);
   $("#now").classList.toggle("hidden", !showNow);
@@ -180,8 +181,20 @@ function showSlide() {
 const cv = $("#viz"), ctx = cv.getContext("2d");
 const N = 48; let bars = new Float32Array(N), seeds = Array.from({ length: N }, (_, i) => Math.random() * 6.28 + i);
 let particles = [], hue = 0, lastBeat = 0, smooth = 0, smoothPeak = 0, tunnel = 0;
-function resize() { cv.width = Math.min(window.innerWidth, 1920); cv.height = Math.round(cv.width * window.innerHeight / window.innerWidth); }
+// Qualität: Canvas-Breite; bei zu wenig Bildern pro Sekunde (Pi 4 mit Display + Beamer) automatisch kleiner
+let maxW = +(qs.get("width") || 1920), fpsFrames = 0, fpsSince = performance.now(), fpsLow = 0, fps = 0;
+function resize() { cv.width = Math.min(window.innerWidth, maxW); cv.height = Math.round(cv.width * window.innerHeight / window.innerWidth); }
 window.addEventListener("resize", resize); resize();
+function watchFps() {
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsSince < 2000) return;
+  fps = Math.round(fpsFrames * 1000 / (now - fpsSince)); fpsFrames = 0; fpsSince = now;
+  if (document.hidden) return;
+  fpsLow = fps < 24 ? fpsLow + 1 : 0;
+  if (fpsLow >= 2 && maxW > 960) { maxW = maxW > 1280 ? 1280 : 960; resize(); fpsLow = 0; }   // 1920 → 1280 → 960
+  $("#corner-fps").textContent = qs.get("fps") ? `${fps} fps · ${cv.width}px` : "";
+}
 function cssVar(n) { return getComputedStyle(document.body).getPropertyValue(n).trim() || "#5eead4"; }
 function colors() {
   if (document.body.dataset.theme === "rainbow") { hue = (hue + 0.15) % 360; return [`hsl(${hue} 90% 60%)`, `hsl(${(hue + 90) % 360} 90% 60%)`, `hsl(${(hue + 180) % 360} 90% 65%)`]; }
@@ -208,6 +221,7 @@ function drawFlash(w, h, c3, drop) {
 }
 function draw() {
   requestAnimationFrame(draw);
+  watchFps();
   const w = cv.width, h = cv.height; const { rms, peak, beat, build, drop } = levelNow();
   const [c1, c2, c3] = colors(); const visual = currentVisual(); const t = performance.now() / 1000;
   ctx.clearRect(0, 0, w, h);

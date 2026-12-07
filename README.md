@@ -21,6 +21,10 @@ Baupläne und Hintergründe: [docs/](docs/README.md).
 | ![](docs/screenshots/radio.png) | ![](docs/screenshots/voice.png) | ![](docs/screenshots/bluetooth.png) |
 | **Kindermodus** | **Kindermodus: Ruhebild** | **Kachel für Kinder anlegen** |
 | ![](docs/screenshots/kids.png) | ![](docs/screenshots/kids-calm.png) | ![](docs/screenshots/kids-add.png) |
+| **Beamer: Party-Modus** | **Beamer: Kontrast (kleiner Beamer)** | **Wunschbox am Handy** |
+| ![](docs/screenshots/screen-party.png) | ![](docs/screenshots/screen-contrast.png) | ![](docs/screenshots/wish-guest.png) |
+| **Wünsche am Display** | **Abgleich Tidal-Liste ↔ Bibliothek** | |
+| ![](docs/screenshots/wish-touch.png) | ![](docs/screenshots/compare.png) | |
 
 ## Installation
 
@@ -264,6 +268,11 @@ beschleunigt, beim Drop blitzt das Bild kurz auf. Abschaltbar über `POST /api/s
 **Kindermodus auf dem Beamer:** Ist der Kindermodus an, zeigt der Beamer ein ruhiges, dunkles Bild mit Uhr –
 keine Visualisierung, keine Wunschbox (`{"kids_calm": false}` schaltet das ab).
 
+**Eingereihte Wünsche** stehen am Display und auf dem Beamer hinter „Danach: …“ mit Namen („· Wunsch von Anna“).
+**Bildrate:** Der Beamer misst seine Bilder pro Sekunde und schaltet bei dauerhaft unter 24 fps die Zeichenfläche
+automatisch von 1920 auf 1280 und dann 960 Pixel Breite zurück (die Beamer-Auflösung bleibt, nur die Rechenlast
+sinkt). `/screen?fps=1` zeigt Bildrate und Breite oben rechts, `/screen?width=1280` legt die Breite fest.
+
 **DJ-Modus auf dem Beamer:** Läuft Mixxx (System → DJ-Modus), pausiert Soundpi – der Beamer läuft trotzdem
 weiter: Visualisierung im festen Takt, oben „DJ legt auf“, Wunschbox-Ecke bleibt. Echte Pegel gibt es nur,
 wenn der Controller-Master über den Live-Eingang des Klangprozessors läuft.
@@ -377,6 +386,7 @@ Mikrofon-Symbol tippen.
 | Telefon | „Anruf annehmen“, „Rangehen“, „Auflegen“, „Anruf ablehnen“, „Wahlwiederholung“ |
 | Karaoke | „Gesang raus“, „Karaoke“, „Karaoke aus“, „Gesang wieder rein“ (nur bei Titeln mit Karaoke-Datei) |
 | Party | „Party-Modus an“, „lass uns feiern“, „Party aus“ (Beamer, Auto-DJ, Wunschbox auf einmal) |
+| Wunschbox | „Wunschbox auf“ / „Wunschbox zu“, „nächsten Wunsch einreihen“ (Wunsch mit den meisten Stimmen, sonst der älteste) |
 | Steuerung | „Stopp“, „Pause“, „Weiter“, „Nächstes Lied“, „Vorheriges Lied“ |
 | Lautstärke | „Lauter“, „Viel leiser“, „Lautstärke auf vierzig“, „Stumm“ |
 | Timer | „Stell einen Timer auf fünf Minuten“, „Timer eine halbe Stunde“, „Wie lange noch?“, „Timer abbrechen“ |

@@ -70,7 +70,9 @@ class Wishes:
         return {**self.settings, "open": len(open_items), "total": len(self.items),
                 "latest": [{"text": i["text"], "name": i.get("name", "")} for i in open_items[-3:]][::-1],
                 "top": {"text": top["text"], "name": top.get("name", ""), "votes": top["votes"]}
-                if top and top.get("votes") else None}
+                if top and top.get("votes") else None,
+                "queued": {i.get("file") or i.get("uri"): i.get("name") or "Gast"
+                           for i in self.items if i.get("status") == "queued" and (i.get("file") or i.get("uri"))}}
 
     def public_list(self, limit: int = 20) -> list[dict]:
         """Für die Gäste-Seite: ohne Absender-Kennung."""
@@ -153,6 +155,14 @@ class Wishes:
             except Exception as exc:   # MA antwortet nicht: nur Bibliothekstreffer
                 log.debug("Wunsch-Suche Streaming: %s", exc)
         return out
+
+    async def queue_next(self) -> dict | None:
+        """Sprachbefehl „nächsten Wunsch einreihen“: ältester offener Wunsch mit Treffer, Top-Wunsch zuerst."""
+        open_items = [i for i in self.items if i.get("status") == "open" and i.get("matches")]
+        if not open_items:
+            return None
+        item = max(open_items, key=lambda i: (i.get("votes", 0), -i.get("at", 0)))
+        return await self.queue(item["id"])
 
     # -- Gastgeber ----------------------------------------------------------------------------
     async def queue(self, wid: str, file: str | None = None, uri: str | None = None) -> dict:

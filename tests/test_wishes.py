@@ -1,0 +1,165 @@
+"""Wunschbox: Gäste-Seite /wish, API, Treffer aus der Bibliothek, Einreihen, Beamer-/Display-Zustand."""
+import asyncio
+import json
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from soundpi import config
+from soundpi.appkeys import SOUNDPI
+from soundpi.core import make_app
+
+
+@pytest.fixture
+def env(tmp_path):
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    app = make_app(cfg, demo=True)
+    loop = asyncio.new_event_loop()
+    c = TestClient(TestServer(app), loop=loop)
+    loop.run_until_complete(c.start_server())
+    yield c, loop, app[SOUNDPI], tmp_path
+    loop.run_until_complete(c.close())
+    loop.close()
+
+
+def test_wish_flow(env):
+    c, loop, sp, tmp = env
+    w = sp.wishes
+
+    async def go():
+        page = await (await c.get("/wish")).text()
+        assert "Wunschbox" in page and "/api/wish" in page
+        pub = await (await c.get("/api/wish")).json()
+        assert pub["enabled"] and pub["items"] == [] and pub["now"]["title"] == "Morgenlicht"
+        # Gast schickt einen Wunsch mit Treffer in der Bibliothek
+        r = await c.post("/api/wish", json={"text": "  nachtzug  ", "name": "Anna"})
+        assert r.status == 200
+        j = await r.json()
+        assert j["ok"] and j["matches"] == 1
+        # Ratenbegrenzung je Absender, Validierung
+        assert (await c.post("/api/wish", json={"text": "noch einer"})).status == 429
+        w._last_by.clear()
+        assert (await c.post("/api/wish", json={"text": "x"})).status == 400
+        w._last_by.clear()
+        r = await c.post("/api/wish", json={"text": "Irgendwas Unbekanntes", "name": "B" * 50})
+        assert r.status == 200 and (await r.json())["matches"] == 0
+        # Zustand für Display und Beamer
+        st = await (await c.get("/api/state")).json()
+        assert st["wishes"]["open"] == 2 and st["wishes"]["latest"][0]["text"] == "Irgendwas Unbekanntes"
+        assert st["wishes"]["latest"][1] == {"text": "nachtzug", "name": "Anna"}
+        assert st["screen"]["wishes"] is True
+        pub = await (await c.get("/api/wish")).json()
+        assert [i["name"] for i in pub["items"]] == ["B" * 30, "Anna"] and "by" not in pub["items"][0]
+        # Gastgeber: volle Liste, einreihen, erledigen, löschen
+        full = await (await c.get("/api/wishes")).json()
+        assert full["open"] == 2 and full["items"][1]["matches"][0]["file"] == "Lena Sommer/Fernweh/Nachtzug.flac"
+        wid = full["items"][1]["id"]
+        r = await (await c.post(f"/api/wishes/{wid}/queue", json={})).json()
+        assert r["status"] == "queued" and sp.player.library.queued == ["Lena Sommer/Fernweh/Nachtzug.flac"]
+        unknown = full["items"][0]["id"]
+        assert (await c.post(f"/api/wishes/{unknown}/queue", json={})).status == 400
+        assert (await c.post("/api/wishes/nope/queue", json={})).status == 404
+        r = await (await c.post(f"/api/wishes/{unknown}/status", json={"status": "done"})).json()
+        assert r["status"] == "done"
+        assert (await c.post(f"/api/wishes/{unknown}/status", json={"status": "weird"})).status == 400
+        assert sp.state()["wishes"]["open"] == 0
+        saved = json.loads((tmp / "wishes.json").read_text())
+        assert len(saved["items"]) == 2 and saved["settings"]["enabled"] is True
+        r = await (await c.post("/api/wishes/clear", json={"done_only": True})).json()
+        assert r["removed"] == 2 and w.items == []
+        # Schließen → Gäste bekommen 403, Beamer blendet aus
+        r = await (await c.post("/api/wishes/settings", json={"enabled": False})).json()
+        assert r["enabled"] is False
+        w._last_by.clear()
+        assert (await c.post("/api/wish", json={"text": "zu spät"})).status == 403
+        assert (await (await c.get("/api/wish")).json())["enabled"] is False
+        # Beamer-Einstellung
+        s = await (await c.post("/api/screen", json={"wishes": False})).json()
+        assert s["wishes"] is False
+        # Löschen
+        await c.post("/api/wishes/settings", json={"enabled": True})
+        w._last_by.clear()
+        wid = (await (await c.post("/api/wish", json={"text": "Morgenlicht"})).json())["id"]
+        assert (await c.delete(f"/api/wishes/{wid}")).status == 200 and w.items == []
+
+    loop.run_until_complete(go())
+
+
+def test_wishes_persist_and_limits(tmp_path):
+    from soundpi.wishes import WISH_MAX, Wishes
+
+    class App:
+        demo = True
+        cfg = {"general": {"data_dir": str(tmp_path), "name": "Soundpi"}}
+
+        def changed(self):
+            pass
+
+        class player:
+            library = None
+
+    app = App()
+    w = Wishes(app)
+    w.items = [{"id": f"i{n}", "text": f"w{n}", "status": "open", "at": n} for n in range(WISH_MAX + 20)]
+    w._save()
+    w2 = Wishes(app)
+    assert len(w2.items) == WISH_MAX and w2.items[-1]["id"] == f"i{WISH_MAX + 19}"
+    assert w2.brief()["open"] == WISH_MAX and len(w2.brief()["latest"]) == 3
+    assert w2.url({"url": "http://1.2.3.4:8080"}) == "http://1.2.3.4:8080/wish"
+    assert w2.url({"url": None}) is None
+    assert w2.url({"url": None, "hostname": "soundpi"}) == "http://soundpi.local:8080/wish"
+    (tmp_path / "wishes.json").write_text("{kaputt")
+    assert Wishes(app).items == []
+
+
+def test_mpd_search_without_playing(tmp_path):
+    """MpdSource.search liefert Treffer ohne die Wiedergabe anzufassen (gegen echten mpd, falls vorhanden)."""
+    pytest.importorskip("mpd")
+    from tests.test_autodj import _wav, _free_port  # noqa: F401 – nur Hilfsfunktionen
+    import shutil
+    import socket
+    import subprocess
+    import time
+    if not shutil.which("mpd"):
+        pytest.skip("mpd fehlt")
+    music = tmp_path / "music" / "Band" / "Album"
+    music.mkdir(parents=True)
+    _wav(music / "Sonnenlied.wav")
+    (tmp_path / "pl").mkdir()
+    port = _free_port()
+    conf = tmp_path / "mpd.conf"
+    conf.write_text(
+        f'music_directory "{tmp_path / "music"}"\nplaylist_directory "{tmp_path / "pl"}"\n'
+        f'db_file "{tmp_path / "db"}"\nlog_file "{tmp_path / "log"}"\nbind_to_address "127.0.0.1"\nport "{port}"\n'
+        'audio_output {\n  type "null"\n  name "null"\n  mixer_type "none"\n}\n')
+    proc = subprocess.Popen(["mpd", "--no-daemon", str(conf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    break
+            except OSError:
+                time.sleep(0.2)
+        from soundpi.sources.mpd_source import MpdSource
+        src = MpdSource({"mpd": {"host": "127.0.0.1", "port": port}})
+
+        async def go():
+            await src.client.connect("127.0.0.1", port)
+            await src.client.update()
+            for _ in range(50):
+                if await src.client.listall():
+                    break
+                await asyncio.sleep(0.1)
+            src.connected = True
+            hits = await src.search("sonnen")
+            assert hits == [{"file": "Band/Album/Sonnenlied.wav", "title": "Sonnenlied.wav", "artist": ""}]
+            assert await src.search("gibtsnicht") == []
+            assert (await src.client.status())["state"] == "stop"
+            src.client.disconnect()
+
+        asyncio.run(go())
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)

@@ -107,6 +107,7 @@ function applyState(st) {
   if (st.ui) Object.assign(UI, st.ui);
   if (st.ui && st.ui.accent) document.documentElement.style.setProperty("--accent", st.ui.accent);
   renderNow();
+  renderWishBadge();
   renderVolume();
   renderVoice(prev);
   renderTimers();
@@ -255,6 +256,55 @@ async function loadMatching(file) {
   }
   if (S && S.now) renderNext(S.now);
 }
+/* --- Wunschbox (Gastgeber-Seite) --------------------------------------------------- */
+function renderWishBadge() {
+  const w = S && S.wishes;
+  const b = $("#lib-wishes-n");
+  if (!b) return;
+  b.textContent = w ? w.open : 0;
+  b.classList.toggle("hidden", !(w && w.open));
+  if (!$("#wish-dialog").classList.contains("hidden")) loadWishes();
+}
+const WISH_LABEL = { open: "offen", queued: "eingereiht", done: "gespielt" };
+async function loadWishes() {
+  const list = $("#wish-list");
+  let d;
+  try { d = await api("/api/wishes"); } catch (e) { list.innerHTML = `<div class="empty">Wunschbox nicht erreichbar.</div>`; return; }
+  $("#wish-url").textContent = d.url ? `Gäste öffnen ${d.url} (QR auf dem Beamer)` : "Keine Netzadresse – WLAN oder Hotspot einschalten.";
+  const qr = $("#wish-dialog-qr");
+  if (d.url && qr.dataset.url !== d.url) { qr.dataset.url = d.url; qr.src = "/api/wish/qr.svg"; }
+  qr.classList.toggle("hidden", !d.url);
+  $("#wish-toggle").textContent = d.enabled ? "Wunschbox schließen" : "Wunschbox öffnen";
+  if (!d.items.length) { list.innerHTML = `<div class="empty">Noch keine Wünsche. Gäste scannen den QR-Code auf dem Beamer oder öffnen die Adresse oben.</div>`; return; }
+  list.innerHTML = d.items.map((w) => {
+    const m = w.matches && w.matches[0];
+    const when = new Date(w.at * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const sub = [w.name || "Gast", when, WISH_LABEL[w.status] || w.status, m ? `Treffer: ${m.title}${m.artist ? " – " + m.artist : ""}` : "kein Treffer in der Bibliothek"].join(" · ");
+    const acts = [];
+    if (m && w.status === "open") acts.push(`<button class="accent" data-act="queue">Einreihen</button>`);
+    if (w.status !== "done") acts.push(`<button data-act="done">Erledigt</button>`);
+    acts.push(`<button data-act="delete">✕</button>`);
+    return `<div class="wish ${w.status}" data-id="${esc(w.id)}"><div><b>${esc(w.text)}</b><small>${esc(sub)}</small></div><div class="acts">${acts.join("")}</div></div>`;
+  }).join("");
+  $$(".wish button", list).forEach((b) => b.onclick = safe(async () => {
+    const id = b.closest(".wish").dataset.id, act = b.dataset.act;
+    if (act === "queue") { await api(`/api/wishes/${id}/queue`, {}); toast("Eingereiht"); }
+    else if (act === "done") await api(`/api/wishes/${id}/status`, { status: "done" });
+    else await api(`/api/wishes/${id}`, undefined, "DELETE");
+    loadWishes();
+  }));
+}
+function initWishes() {
+  $("#lib-wishes").onclick = () => { $("#wish-dialog").classList.remove("hidden"); loadWishes(); };
+  $("#wish-close").onclick = () => $("#wish-dialog").classList.add("hidden");
+  $("#wish-clear").onclick = safe(async () => { await api("/api/wishes/clear", { done_only: true }); loadWishes(); });
+  $("#wish-toggle").onclick = safe(async () => {
+    const on = !(S.wishes && S.wishes.enabled);
+    await api("/api/wishes/settings", { enabled: on });
+    toast(on ? "Wunschbox geöffnet" : "Wunschbox geschlossen");
+    loadWishes();
+  });
+}
 async function loadAnalysedHint() {
   const el = $("#lib-analysed");
   if (!el) return;
@@ -334,6 +384,7 @@ function renderVolume() {
 }
 function initSlider() {
   initAutoDj();
+  initWishes();
   const el = $("#vol-slider");
   let sendTimer = null, pending = null;
   const valueAt = (e) => {
@@ -925,6 +976,7 @@ function renderScreen() {
     ` · Diaschau: ${s.pictures ? `${s.pictures} Bilder` : "keine Bilder"} in ${s.pictures_dir}`;
   $("#screen-text-off").classList.toggle("hidden", !s.text);
   $("#screen-text").querySelector("span").textContent = s.text ? `Ankündigung: „${s.text.slice(0, 24)}${s.text.length > 24 ? "…" : ""}“` : "Ankündigung …";
+  $("#screen-wishes").classList.toggle("on", s.wishes !== false);
   $("#screen-window").classList.toggle("on", !!(svc && svc.screen));
   $("#screen-window").querySelector("span").textContent = svc && svc.screen ? "Beamer-Fenster schließen" : "Beamer am 2. HDMI";
   $("#screen-note").textContent = "Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
@@ -950,6 +1002,7 @@ function initScreen() {
     toast(text ? "Ankündigung läuft 60 Sekunden auf dem Beamer" : "Ankündigung entfernt");
   });
   $("#screen-text-off").onclick = safe(() => setScreen({ text: "" }));
+  $("#screen-wishes").onclick = safe(() => setScreen({ wishes: !(screenCfg && screenCfg.wishes !== false) }));
   $("#screen-window").onclick = safe(async () => {
     const on = !(svc && svc.screen);
     await serviceAction(on ? "screen-on" : "screen-off", on ? "Zweites Fenster mit dem Party-Bild für einen Beamer am zweiten HDMI-Ausgang öffnen? Es erscheint rechts neben dem Display." : null);

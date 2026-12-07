@@ -225,6 +225,20 @@ Drei Wege zum Beamer:
 | **Beamer-Pi** (alter Pi 4, 2 GB reichen) | `sudo ./install.sh --profile screen --screen-server soundpi.local` – nur Kiosk, keine Audio-Dienste; verbindet sich per WebSocket mit der Zentrale. Bild hängt nur noch am WLAN/LAN. |
 | **Fernseher/Beamer mit Browser** oder Laptop | `http://soundpi.local:8080/screen` öffnen, `f` für Vollbild. |
 
+### Wunschbox: Gäste wünschen sich Lieder per QR-Code
+
+Auf einer Party scannen Gäste den QR-Code auf dem Beamer (Ecke unten links) oder im Dialog
+**Musik → Wünsche** und landen auf `http://<name>.local:8080/wish`: eine kleine Handy-Seite mit Name
+(optional) und Titel/Interpret, ohne Anmeldung und ohne App. Der Pi sucht sofort in der Bibliothek
+(Titel, Interpret, Dateiname) und meldet, ob der Titel da ist. Am Touch-Display zeigt der Knopf
+**Wünsche** die Zahl der offenen Wünsche; im Dialog gibt es je Wunsch **Einreihen** (Treffer hinter den
+laufenden Titel, wie beim Auto-DJ), **Erledigt** und Löschen, dazu **Wunschbox schließen** (Gäste
+bekommen dann „gerade geschlossen“) und **Erledigte löschen**. Je Handy ist alle 15 s ein Wunsch möglich,
+höchstens 200 werden behalten (`/var/lib/soundpi/wishes.json`). Läuft der eigene Hotspot, zeigt der
+QR-Code dessen Adresse; der Beamer blendet die Ecke aus, wenn die Wunschbox geschlossen ist oder
+**System → Beamer / Party-Bild → Wunschbox auf dem Beamer** aus ist. Gäste sehen die letzten 20 Wünsche
+mit Status (offen, eingereiht, erledigt), aber keine Namen anderer Geräte oder Dateinamen.
+
 ### Umzug auf einen anderen Pi (z. B. Pi 4 → Pi 5)
 
 Das 64-bit-Raspberry-Pi-OS-Image startet auf Pi 4 und Pi 5 gleichermaßen; der Datenträger

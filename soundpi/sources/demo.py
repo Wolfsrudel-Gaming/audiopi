@@ -128,3 +128,9 @@ class DemoSource(Source):
     async def search_and_play(self, text: str) -> str | None:
         await self.next()
         return text
+
+    async def search(self, text: str, limit: int = 3) -> list[dict]:
+        q = text.casefold()
+        out = [{"file": f"{a}/{al}/{t}.flac", "title": t, "artist": a} for t, a, al, *_ in TRACKS
+               if q in t.casefold() or q in a.casefold() or q in al.casefold()]
+        return out[:limit]

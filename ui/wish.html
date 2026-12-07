@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Wunschbox</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0f14">
+  <style>
+    :root { --bg: #0b0f14; --panel: #161c25; --panel-2: #222a36; --text: #f2f5f8; --muted: #93a0b3; --accent: #3ddbc1; --warn: #f59e0b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 520px; margin: 0 auto; padding: 24px 18px 48px; }
+    h1 { font-size: 26px; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 22px; }
+    .now { background: var(--panel); border-radius: 14px; padding: 12px 16px; margin-bottom: 18px; color: var(--muted); font-size: 15px; }
+    .now b { color: var(--text); display: block; font-size: 17px; }
+    form { background: var(--panel); border-radius: 16px; padding: 18px 16px; display: grid; gap: 12px; }
+    label { font-size: 14px; color: var(--muted); display: grid; gap: 6px; }
+    input { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid #2d3745; background: var(--panel-2); color: var(--text); font-size: 18px; }
+    input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    button { padding: 15px; border: 0; border-radius: 12px; background: var(--accent); color: #0b0f14; font-size: 18px; font-weight: 800; }
+    button:disabled { opacity: .5; }
+    .msg { min-height: 24px; margin: 14px 0 6px; font-weight: 600; }
+    .msg.err { color: var(--warn); }
+    .msg.ok { color: var(--accent); }
+    h2 { font-size: 16px; color: var(--muted); margin: 26px 0 10px; text-transform: uppercase; letter-spacing: .06em; }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    li { background: var(--panel); border-radius: 12px; padding: 12px 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    li span { color: var(--muted); font-size: 14px; }
+    li b { display: block; }
+    .st { font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 9px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+    .st.queued { background: #1f3b36; color: var(--accent); }
+    .st.done { opacity: .6; }
+    .closed { background: #3a2a12; color: var(--warn); padding: 14px; border-radius: 12px; font-weight: 600; }
+    footer { margin-top: 30px; color: var(--muted); font-size: 13px; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <h1 id="title">Wunschbox</h1>
+  <p class="sub">Welches Lied soll laufen? Schreib es hier rein – der Gastgeber sieht es sofort.</p>
+  <div class="now" id="now" hidden>Gerade läuft<b id="now-title"></b></div>
+  <div class="closed" id="closed" hidden>Die Wunschbox ist gerade geschlossen.</div>
+  <form id="form">
+    <label>Dein Name (optional)<input id="name" maxlength="30" autocomplete="nickname" placeholder="z. B. Anna"></label>
+    <label>Titel oder Interpret<input id="text" maxlength="120" required autocomplete="off" placeholder="z. B. Dancing Queen"></label>
+    <button id="send" type="submit">Wunsch abschicken</button>
+  </form>
+  <div class="msg" id="msg"></div>
+  <h2>Die letzten Wünsche</h2>
+  <ul id="list"></ul>
+  <footer>Soundpi · Wunschbox</footer>
+</main>
+<script>
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const LABEL = { open: "offen", queued: "eingereiht", done: "gespielt" };
+  try { $("#name").value = localStorage.getItem("soundpi-wish-name") || ""; } catch (e) { /* privat */ }
+
+  async function refresh() {
+    try {
+      const r = await fetch("/api/wish", { cache: "no-store" });
+      const j = await r.json();
+      $("#title").textContent = `${j.name || "Soundpi"} · Wunschbox`;
+      $("#closed").hidden = j.enabled;
+      $("#form").hidden = !j.enabled;
+      if (j.now && j.now.title) { $("#now").hidden = false; $("#now-title").textContent = j.now.artist ? `${j.now.title} – ${j.now.artist}` : j.now.title; }
+      else $("#now").hidden = true;
+      $("#list").innerHTML = j.items.length ? j.items.map((i) => `<li><div><b>${esc(i.text)}</b><span>${esc(i.name || "Gast")}</span></div><span class="st ${i.status}">${LABEL[i.status] || i.status}</span></li>`).join("")
+        : `<li><span>Noch keine Wünsche – mach den Anfang!</span></li>`;
+    } catch (e) { /* kurz offline */ }
+  }
+
+  $("#form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const msg = $("#msg"), btn = $("#send");
+    const name = $("#name").value.trim(), text = $("#text").value.trim();
+    try { localStorage.setItem("soundpi-wish-name", name); } catch (e) { /* privat */ }
+    btn.disabled = true; msg.className = "msg"; msg.textContent = "Wird gesendet …";
+    try {
+      const r = await fetch("/api/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text }) });
+      if (!r.ok) throw new Error(await r.text());
+      const j = await r.json();
+      msg.className = "msg ok";
+      msg.textContent = j.matches ? `Danke${name ? ", " + name : ""}! Der Titel ist in der Bibliothek – der Gastgeber kann ihn direkt einreihen.`
+        : `Danke${name ? ", " + name : ""}! Dein Wunsch ist angekommen.`;
+      $("#text").value = "";
+      refresh();
+    } catch (e) {
+      msg.className = "msg err"; msg.textContent = e.message || "Das hat nicht geklappt.";
+    }
+    btn.disabled = false;
+  });
+
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

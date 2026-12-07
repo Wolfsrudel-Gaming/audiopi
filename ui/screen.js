@@ -59,6 +59,7 @@ function applyState() {
   $("#artist").textContent = n.artist || "";
   $("#album").textContent = n.album || "";
   $("#corner-src").textContent = n.label || "";
+  renderWishbox();
   $("#corner-dj").textContent = n.analysed && n.bpm ? `${Math.round(n.bpm)} BPM${n.camelot ? ` · ${n.camelot}` : ""}` : "";
   const img = $("#cover"), fb = $("#cover-fallback");
   if (n.cover) {
@@ -82,6 +83,18 @@ function applyState() {
   if (mode === "slideshow") startSlides(); else stopSlides();
   $("#name").textContent = S.name || "Soundpi";
   updateLyrics();
+}
+let wishTick = 0;
+function renderWishbox() {
+  const w = S && S.wishes, box = $("#wishbox");
+  const on = !!(w && w.enabled && SC && SC.wishes !== false);
+  box.classList.toggle("hidden", !on);
+  if (!on) return;
+  const img = $("#wish-qr");
+  if (!img.dataset.loaded) { img.dataset.loaded = "1"; img.src = "/api/wish/qr.svg"; img.onerror = () => { img.style.display = "none"; }; }
+  const latest = w.latest || [];
+  const pick = latest.length ? latest[wishTick++ % latest.length] : null;
+  $("#wish-latest").textContent = pick ? `Wunsch: ${pick.text}${pick.name ? ` (${pick.name})` : ""}` : (w.open ? `${w.open} Wünsche` : "");
 }
 function lyricsVisible(mode) {
   return !!(SC && SC.lyrics && lyrics.synced.length && (mode === "lyrics" || mode === "cover") && now().title);

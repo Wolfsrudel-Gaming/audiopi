@@ -123,6 +123,10 @@ Drei Wege (alle dieselbe Seite):
 | B: Beamer-Pi | Profil `screen`: `sudo ./install.sh --profile screen --screen-server soundpi.local` – nur Kiosk auf `<Zentrale>/screen`, keine Audio-Dienste. |
 | C: Browser des Beamers/Fernsehers | Adresse öffnen, `f` = Vollbild. |
 
+- **Wunschbox:** QR-Code unten links auf dem Beamer → Gäste-Seite `/wish` (Name + Titel, ohne App), Treffer
+  aus der Bibliothek, am Display **Musik → Wünsche** mit Einreihen/Erledigt; Beamer zeigt die letzten
+  offenen Wünsche im Wechsel. 15 s Sperre je Handy, Wunschbox schließbar.
+
 Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-Anzeige.
 
 ## 5. Reihenfolge (Vorschlag)

@@ -33,7 +33,7 @@ THEMES = {"neon": "Neon (türkis/magenta)", "warm": "Warm (orange/rot)", "ice": 
 VISUALS = {"bars": "Balken", "rings": "Ringe", "particles": "Funken", "wave": "Welle", "tunnel": "Tunnel"}
 PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 DEFAULTS = {"mode": "auto", "theme": "neon", "visual": "bars", "text": "", "text_until": 0.0, "clock": True,
-            "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True}
+            "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True}
 LRC_LINE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
 DEMO_LYRICS = [(0.0, "Soundpi – Demo"), (4.0, "Dieser Text läuft zeitsynchron mit"), (8.0, "zum Takt der Musik"),
                (12.0, "Zeile für Zeile, wie Karaoke"), (16.0, "Liedtexte kommen von LRCLIB"), (20.0, "(frei, ohne Konto)")]
@@ -105,7 +105,7 @@ class Screen:
             seconds = data.get("text_seconds")
             s["text_until"] = (time.time() + max(3, min(3600, float(seconds)))) if s["text"] and seconds else \
                 (time.time() + 3600 * 24 if s["text"] else 0.0)
-        for key in ("clock", "lyrics", "show_next"):
+        for key in ("clock", "lyrics", "show_next", "wishes"):
             if key in data:
                 s[key] = bool(data[key])
         if "slideshow_seconds" in data:

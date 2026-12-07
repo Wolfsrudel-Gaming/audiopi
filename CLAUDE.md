@@ -123,10 +123,10 @@ Entscheidungen in Phase 1 sollen diese Stufen nicht verbauen. Lieber Standarddie
 │                          #   measure/ (sweep, calibration, eqfit, store, session, api),
 │                          #   car/ (controller, api, daemon, gpio, matrix, power, speed),
 │                          #   multiroom.py (Snapcast-RPC), net.py (WLAN/nmcli), usb.py (USB-Musik),
-│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC)
+│                          #   dj.py (Mixxx), screen.py (Beamer/Party-Bild), sidecar.py (BPM/Tonart vom PC), wishes.py (Wunschbox)
 ├── ui/                    # Touch-Oberfläche (HTML/CSS/JS, kein Build); kids.* Kindermodus,
 │                          #   car.* Fahr-Ansicht, sound.* Klang/Einmessen/Räume, osk.js Tastatur,
-│                          #   screen.* Beamer/Party-Bild (/screen)
+│                          #   screen.* Beamer/Party-Bild (/screen), wish.html Gäste-Wunschbox (/wish)
 ├── config/                # Vorlagen: asound*.conf (4 Varianten: DSP × Multiroom) + asound-sink.conf, mpd.conf,
 │                          #   shairport-sync.conf, raspotify, snapserver.conf, soundpi*.toml, mics/
 ├── systemd/               # soundpi-core/-voice/-camilladsp/-car/-squeezelite/-music-assistant/
@@ -265,6 +265,15 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `POST /api/system/service {"action":"screen-on"}`. Profil `screen` (Beamer-Pi): Installer `--profile screen
   --screen-server <zentrale>` → `SCREEN_SERVER` in install.conf, Kiosk startet mit
   `SOUNDPI_URL=<server>/screen` (kiosk.sh wartet auf `<base>/api/state`), alle Audio-Bausteine aus.
+- **Wunschbox** (`soundpi/wishes.py`, Gäste-Seite `ui/wish.html` unter `/wish`): Daten in `data_dir/wishes.json`
+  (`settings` enabled/show_on_screen, `items` id/text/name/at/status open|queued|done/by/matches/file, max. 200).
+  Gäste: `GET/POST /api/wish` (öffentlich; 403 geschlossen, 429 Ratenbegrenzung 15 s je sha1(Absender-IP+UA),
+  400 zu kurz), `GET /api/wish/qr.svg` (segno, URL = Hotspot > `system_info().url` > `hostname.local:port`).
+  Treffer über `Source.search(text, limit)` (MPD `search title|artist|any|file`, Demo-Quelle nach Titel/Interpret),
+  `*.karaoke.*` ausgenommen. Gastgeber: `GET /api/wishes`, `POST /api/wishes/settings|clear|{id}/queue|{id}/status`,
+  `DELETE /api/wishes/{id}`; Einreihen = `Sidecar.play(file, enqueue=True)`. `state.wishes = brief()` (open, total,
+  latest 3 offene), Display-Knopf `#lib-wishes` mit Zähler + Dialog `#wish-dialog`; Beamer `#wishbox` (QR + letzter
+  Wunsch im Wechsel), ausblendbar über `screen.json → wishes`.
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -402,6 +411,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       `sync.sh`), Pi liest sie (`soundpi/sidecar.py`): Chips unter Jetzt, „Passt danach“ mit Einreihen, Beamer-Takt,
       `.lrc`-Vorrang (2026-12-07; pytest mit synthetischen Klick-Spuren + Kalibriersinus, Demo im Browser). Offen:
       echte Musik (Genauigkeit BPM/Tonart bei Pop/Rock), Demucs-Laufzeit, MPD `addid +0` auf Bookworm 0.23
+- [x] Wunschbox: Gäste-Seite `/wish` per QR-Code (Beamer-Ecke, Dialog Musik → Wünsche), Treffer aus der Bibliothek,
+      Einreihen/Erledigt am Display, Ratenbegrenzung, Hotspot-Adresse (2026-12-07; pytest inkl. MPD-Dateinamensuche
+      gegen echten mpd, Handy-/Touch-/Beamer-Ansicht in Chromium)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

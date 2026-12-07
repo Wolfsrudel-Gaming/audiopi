@@ -112,7 +112,8 @@
           <button data-tab="albums">Alben</button>
           <button data-tab="playlists">Playlists</button>
         </div>
-        <button class="btn accent" id="lib-shuffle"><i data-icon="shuffle"></i>Alles zufällig</button>
+        <div class="lib-actions"><button class="btn" id="lib-wishes">Wünsche <b id="lib-wishes-n" class="badge hidden">0</b></button>
+        <button class="btn accent" id="lib-shuffle"><i data-icon="shuffle"></i>Alles zufällig</button></div>
       </div>
       <div id="lib-analysed" class="hint lib-analysed hidden"></div>
       <div id="lib-crumb" class="crumb hidden">
@@ -272,6 +273,7 @@
             <button class="btn accent" id="screen-text"><i data-icon="settings"></i><span>Ankündigung …</span></button>
             <button class="btn hidden" id="screen-text-off"><i data-icon="close"></i><span>Ankündigung weg</span></button>
             <button class="btn" id="screen-window"><i data-icon="power"></i><span>Beamer am 2. HDMI</span></button>
+            <button class="btn" id="screen-wishes"><i data-icon="note"></i><span>Wunschbox auf dem Beamer</span></button>
           </div>
           <p class="muted small" id="screen-note"></p>
         </div>
@@ -388,6 +390,22 @@
     <div class="dialog wide">
       <div id="info-body"></div>
       <div class="dialog-actions"><button class="btn accent" id="info-ok">OK</button></div>
+    </div>
+  </div>
+
+  <!-- Wunschbox (Gastgeber) -->
+  <div id="wish-dialog" class="overlay hidden">
+    <div class="dialog wide wish-dialog">
+      <div class="wish-head">
+        <div><p>Wunschbox</p><small id="wish-url" class="hint"></small></div>
+        <img id="wish-dialog-qr" alt="">
+      </div>
+      <div id="wish-list" class="wish-list"></div>
+      <div class="dialog-actions">
+        <button class="btn ghost" id="wish-toggle">Wunschbox schließen</button>
+        <button class="btn ghost" id="wish-clear">Erledigte löschen</button>
+        <button class="btn" id="wish-close">Fertig</button>
+      </div>
     </div>
   </div>
 

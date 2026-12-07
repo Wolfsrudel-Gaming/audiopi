@@ -214,6 +214,26 @@ class MpdSource(Source):
         await self._cmd("play")
         return True
 
+    async def search(self, text: str, limit: int = 3) -> list[dict]:
+        """Titel-/Interpreten-/Dateinamensuche ohne Abspielen: [{file, title, artist}] (für die Wunschbox)."""
+        if not self.connected:
+            return []
+        out, seen = [], set()
+        for tag in ("title", "artist", "any", "file"):
+            try:
+                rows = await self._cmd("search", tag, text)
+            except CommandError:
+                continue
+            for s in rows or []:
+                uri = s.get("file")
+                if not uri or uri in seen or ".karaoke." in uri:
+                    continue
+                seen.add(uri)
+                out.append({"file": uri, "title": s.get("title") or uri.rsplit("/", 1)[-1], "artist": s.get("artist", "")})
+                if len(out) >= limit:
+                    return out
+        return out
+
     async def search_and_play(self, text: str) -> str | None:
         """Freitextsuche (Interpret, Album, Titel). Gibt eine Beschreibung zurück oder None."""
         if not self.connected:

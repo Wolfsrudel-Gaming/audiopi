@@ -70,5 +70,14 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .corner { position: fixed; right: 2.5vw; top: 2.5vh; z-index: 6; display: flex; gap: 2vw; font-size: 2.6vh; color: var(--dim);
   font-variant-numeric: tabular-nums; }
 .corner span:empty { display: none; }
+.wishbox { position: fixed; left: 2.5vw; bottom: 2.5vh; z-index: 6; display: flex; gap: 1.4vw; align-items: center;
+  padding: 1.2vh 1.4vw; border-radius: 1.6vh; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px); max-width: 44vw; }
+.wishbox img { width: 11vh; height: 11vh; border-radius: 1vh; background: rgba(0, 0, 0, .3); }
+.wishbox div { display: grid; gap: .4vh; min-width: 0; }
+.wishbox b { font-size: 2.6vh; }
+.wishbox span { font-size: 1.9vh; color: var(--dim); }
+.wishbox em { font-style: normal; font-size: 2vh; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wishbox em:empty { display: none; }
+body[data-mode="text"] .wishbox { display: none; }
 .offline { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); z-index: 9; padding: 1.5vh 3vh; border-radius: 2vh;
   background: rgba(251, 191, 36, .9); color: #000; font-size: 2.6vh; font-weight: 700; }

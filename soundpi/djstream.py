@@ -32,6 +32,11 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from aiohttp import web
 
+try:
+    import numpy as np
+except ImportError:   # pragma: no cover
+    np = None
+
 from .appkeys import SOUNDPI
 from .util import read_json, write_json_atomic
 
@@ -92,24 +97,26 @@ class Analyzer:
         self._blocks = 0
 
     def feed(self, pcm: bytes) -> None:
-        import array
-        a = array.array("h")
-        a.frombytes(pcm[: len(pcm) // 4 * 4])
-        n = len(a) // 2
+        n = len(pcm) // 4
         if n == 0:
             return
-        sl = sr = 0.0
-        pl = pr = 0
-        for i in range(0, 2 * n, 2):
-            l, r = a[i], a[i + 1]
-            sl += l * l
-            sr += r * r
-            if abs(l) > pl:
-                pl = abs(l)
-            if abs(r) > pr:
-                pr = abs(r)
-        rl, rr = math.sqrt(sl / n) / 32768.0, math.sqrt(sr / n) / 32768.0
-        self._win.append((rl, rr, pl / 32768.0, pr / 32768.0))
+        if np is not None:
+            a = np.frombuffer(pcm[: n * 4], dtype="<i2").reshape(-1, 2).astype(np.float32) / 32768.0
+            rl, rr = float(np.sqrt(np.mean(a[:, 0] ** 2))), float(np.sqrt(np.mean(a[:, 1] ** 2)))
+            pl, pr = float(np.max(np.abs(a[:, 0]))), float(np.max(np.abs(a[:, 1])))
+        else:   # pragma: no cover - ohne numpy (nur Tests ohne Paket)
+            import array
+            a = array.array("h")
+            a.frombytes(pcm[: n * 4])
+            sl = sr = 0.0
+            pl = pr = 0.0
+            for i in range(0, 2 * n, 2):
+                l, r = a[i] / 32768.0, a[i + 1] / 32768.0
+                sl += l * l
+                sr += r * r
+                pl, pr = max(pl, abs(l)), max(pr, abs(r))
+            rl, rr = math.sqrt(sl / n), math.sqrt(sr / n)
+        self._win.append((rl, rr, pl, pr))
         del self._win[:-LEVEL_WINDOW]
         # Anzeige mit Nachlauf (Spitzenwert fällt langsam ab), sonst flackert die Visualisierung bei Kicks
         cur = [sum(w[0] for w in self._win) / len(self._win), sum(w[1] for w in self._win) / len(self._win)]
@@ -133,16 +140,19 @@ class Analyzer:
         x = self._onsets
         n = len(x)
         mean = sum(x) / n
-        x = [v - mean for v in x]
-        best, best_lag = 0.0, 0
         lo, hi = int(60.0 / BPM_MAX / BLOCK), int(60.0 / BPM_MIN / BLOCK)
-        for lag in range(lo, hi + 1):
-            s = 0.0
-            for i in range(n - lag):
-                s += x[i] * x[i + lag]
-            s /= (n - lag)
-            if s > best:
-                best, best_lag = s, lag
+        if np is not None:
+            v = np.asarray(x, dtype=np.float32) - mean
+            ac = [float(np.dot(v[: n - lag], v[lag:])) / (n - lag) for lag in range(lo, hi + 1)]
+            best = max(ac)
+            best_lag = lo + ac.index(best)
+        else:   # pragma: no cover
+            v = [a - mean for a in x]
+            best, best_lag = 0.0, 0
+            for lag in range(lo, hi + 1):
+                sc = sum(v[i] * v[i + lag] for i in range(n - lag)) / (n - lag)
+                if sc > best:
+                    best, best_lag = sc, lag
         if best_lag == 0 or best <= 1e-6:
             return self.bpm
         bpm = 60.0 / (best_lag * BLOCK)

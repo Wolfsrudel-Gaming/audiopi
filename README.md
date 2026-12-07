@@ -279,6 +279,16 @@ beschleunigt, beim Drop blitzt das Bild kurz auf. Abschaltbar über `POST /api/s
 **Kindermodus auf dem Beamer:** Ist der Kindermodus an, zeigt der Beamer ein ruhiges, dunkles Bild mit Uhr –
 keine Visualisierung, keine Wunschbox (`{"kids_calm": false}` schaltet das ab).
 
+**Lichtorgel und dunkel:** Die Visualisierung **Lichtorgel** macht aus dem Beamer ein Partylicht – drei
+Farbfelder (Bass, Mitten, Höhen), die Farben wechseln mit jedem Schlag; den Beamer dafür auf eine helle
+Wand oder die Decke richten (im Party-Modus rotiert sie mit). **Beamer dunkel** (Beamer-Karte, Taste `0`
+auf der Beamer-Seite) schaltet das Bild für Reden, Pausen oder den Tortenanschnitt komplett schwarz.
+
+**Auto-DJ-Energie:** Neben **Auto-DJ** unter Jetzt steht ein Chip **Energie: halten / ruhig / mittel /
+Party**. Der Auto-DJ zieht dann Titel mit passender Energie nach vorn (aus der Energie-Kurve und der
+Lautheit der Sidecars) – „halten“ bleibt bei der Energie des laufenden Titels, der Party-Modus stellt
+„Party“ ein und danach zurück.
+
 **Eingereihte Wünsche** stehen am Display und auf dem Beamer hinter „Danach: …“ mit Namen („· Wunsch von Anna“).
 **Bildrate:** Der Beamer misst seine Bilder pro Sekunde und schaltet bei dauerhaft unter 24 fps die Zeichenfläche
 automatisch von 1920 auf 1280 und dann 960 Pixel Breite zurück (die Beamer-Auflösung bleibt, nur die Rechenlast

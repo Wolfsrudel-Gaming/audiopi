@@ -38,7 +38,8 @@ def test_autodj_demo(env):
 
     async def go():
         st = await (await c.get("/api/state")).json()
-        assert st["autodj"] == {"on": False, "crossfade": 4, "lead": 25, "available": True, "last": None}
+        assert st["autodj"] == {"on": False, "crossfade": 4, "lead": 25, "mood": "auto", "available": True, "last": None,
+                                "moods": {"auto": "halten", "calm": "ruhig", "mid": "mittel", "high": "Party"}}
         assert st["now"]["next_title"] is None and st["now"]["crossfade"] == 0
         # Einschalten: Crossfade an der Quelle, Einstellungen gespeichert
         r = await (await c.post("/api/sidecar/autodj", json={"on": True, "crossfade": 99, "lead": 5})).json()
@@ -221,3 +222,36 @@ def test_mpd_swap_file_keeps_position(mpd):
         src.client.disconnect()
 
     asyncio.run(go())
+
+
+def test_autodj_mood_prefers_energy(env):
+    """Stimmung: ruhig zieht leise Titel nach vorn, Party laute; auto hält die Energie des laufenden Titels."""
+    c, loop, sp, tmp = env
+    sc = sp.sidecar
+    cur = "Die Wellenreiter/Küstenstraße/Morgenlicht.flac"
+    base = sc.matching(cur, limit=10, mood="auto")
+    assert base and all("energy" in m for m in base)
+    energies = {m["file"]: m["energy"] for m in base}
+    assert sc.mean_energy({"lufs": -20.0}) == 0.0 and sc.mean_energy({"lufs": -8.0}) == 1.0 and sc.mean_energy({}) is None
+    calm = sc.matching(cur, limit=10, mood="calm")
+    high = sc.matching(cur, limit=10, mood="high")
+    # Rangfolge ändert sich mit der Stimmung: bei „ruhig“ steht ein leiserer Titel weiter vorn als bei „Party“
+    quiet = min(energies, key=energies.get)
+    pos = lambda lst, f: [m["file"] for m in lst].index(f)   # noqa: E731
+    assert pos(calm, quiet) <= pos(high, quiet)
+    assert any(m["score"] != n["score"] for m, n in zip(calm, high))
+
+    async def go():
+        r = await (await c.post("/api/sidecar/autodj", json={"mood": "high"})).json()
+        assert r["mood"] == "high"
+        assert json.loads((tmp / "autodj.json").read_text())["mood"] == "high"
+        assert (await c.post("/api/sidecar/autodj", json={"mood": "wild"})).status == 400
+        assert sc.autodj["mood"] == "high"
+        # Party-Modus stellt Stimmung Party ein und danach zurück
+        await c.post("/api/sidecar/autodj", json={"mood": "calm", "on": False})
+        await c.post("/api/party", json={"on": True})
+        assert sp.sidecar.autodj["mood"] == "high" and sp.sidecar.autodj["on"] is True
+        await c.post("/api/party", json={"on": False})
+        assert sp.sidecar.autodj["mood"] == "calm" and sp.sidecar.autodj["on"] is False
+
+    loop.run_until_complete(go())

@@ -225,6 +225,8 @@ function renderNext(n) {
   if (!show) return;
   $("#np-autodj").classList.toggle("active", !!a.on);
   $("#np-autodj").classList.toggle("hidden", !a.available);
+  $("#np-mood").classList.toggle("hidden", !(a.available && a.on));
+  $("#np-mood").textContent = `Energie: ${(a.moods && a.moods[a.mood]) || a.mood || "halten"}`;
   const t = $("#np-next-text");
   const wishBy = S.wishes && S.wishes.queued && n.next_file ? S.wishes.queued[n.next_file] : "";
   if (n.next_title) t.innerHTML = `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}${wishBy ? ` · Wunsch von ${esc(wishBy)}` : ""}`;
@@ -242,6 +244,13 @@ function initAutoDj() {
     const on = !(S.autodj && S.autodj.on);
     const r = await api("/api/sidecar/autodj", { on });
     toast(on ? `Auto-DJ an – Überblendung ${r.crossfade} s` : "Auto-DJ aus");
+  });
+  $("#np-mood").onclick = safe(async () => {
+    const order = ["auto", "calm", "mid", "high"], a = S.autodj || {};
+    const mood = order[(order.indexOf(a.mood || "auto") + 1) % order.length];
+    const r = await api("/api/sidecar/autodj", { mood });
+    toast(mood === "auto" ? "Auto-DJ hält die Energie des laufenden Titels" : `Auto-DJ wählt Titel mit Energie „${r.moods[mood]}“`);
+    loadMatching(S.now && S.now.file);
   });
 }
 let matchItems = [];
@@ -1024,10 +1033,12 @@ function renderScreen() {
   $("#screen-text").querySelector("span").textContent = s.text ? `Ankündigung: „${s.text.slice(0, 24)}${s.text.length > 24 ? "…" : ""}“` : "Ankündigung …";
   $("#screen-wishes").classList.toggle("on", s.wishes !== false);
   $("#screen-boost").classList.toggle("on", !!s.boost);
+  $("#screen-blackout").classList.toggle("on", !!s.blackout);
+  $("#screen-blackout").querySelector("span").textContent = s.blackout ? "Beamer wieder an" : "Beamer dunkel";
   renderParty();
   $("#screen-window").classList.toggle("on", !!(svc && svc.screen));
   $("#screen-window").querySelector("span").textContent = svc && svc.screen ? "Beamer-Fenster schließen" : "Beamer am 2. HDMI";
-  $("#screen-note").textContent = "Party-Modus: Cover und Visualisierung im Wechsel, Visualisierungen rotieren, Auto-DJ und Wunschbox an – „beenden“ stellt alles zurück. „Kleiner Beamer“: reines Schwarz, kräftige Farben, dicke Linien; dazu das Farbschema Kontrast. Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
+  $("#screen-note").textContent = "Party-Modus: Cover und Visualisierung im Wechsel, Visualisierungen rotieren, Auto-DJ (Stimmung Party) und Wunschbox an – „beenden“ stellt alles zurück. „Kleiner Beamer“: reines Schwarz, kräftige Farben, dicke Linien; dazu das Farbschema Kontrast. „Lichtorgel“: der Beamer als Partylicht an Wand oder Decke. „Beamer dunkel“ für Reden und Pausen. Liedtexte kommen von LRCLIB (Internet), zeitsynchron wie Karaoke. „Beamer am 2. HDMI“ öffnet ein zweites Fenster rechts neben dem Display (X11, Bildschirme nebeneinander anordnen). Ein alter Pi 4 als Beamer-Pi: sudo ./install.sh --profile screen --screen-server <diese adresse>.";
 }
 async function loadScreen() {
   try { screenCfg = await api("/api/screen"); } catch (e) { screenCfg = null; }
@@ -1052,6 +1063,7 @@ function initScreen() {
   $("#screen-text-off").onclick = safe(() => setScreen({ text: "" }));
   $("#screen-wishes").onclick = safe(() => setScreen({ wishes: !(screenCfg && screenCfg.wishes !== false) }));
   $("#screen-boost").onclick = safe(() => setScreen({ boost: !(screenCfg && screenCfg.boost) }));
+  $("#screen-blackout").onclick = safe(() => setScreen({ blackout: !(screenCfg && screenCfg.blackout) }));
   $("#screen-party").onclick = safe(async () => { await toggleParty(); await loadScreen(); });
   $("#screen-window").onclick = safe(async () => {
     const on = !(svc && svc.screen);

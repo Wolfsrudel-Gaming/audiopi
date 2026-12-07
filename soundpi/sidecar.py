@@ -24,7 +24,9 @@ log = logging.getLogger(__name__)
 SUFFIX = ".soundpi.json"
 INDEX_TTL = 60.0
 BPM_TOLERANCE = 0.08
-AUTODJ_DEFAULTS = {"on": False, "crossfade": 4, "lead": 25}   # lead = Sekunden vor dem Ende einreihen
+AUTODJ_DEFAULTS = {"on": False, "crossfade": 4, "lead": 25, "mood": "auto"}   # lead = Sekunden vor dem Ende einreihen
+MOODS = {"auto": None, "calm": 0.3, "mid": 0.55, "high": 0.85}   # Ziel-Energie (0..1) der nächsten Titel; auto = wie jetzt
+MOOD_LABELS = {"auto": "halten", "calm": "ruhig", "mid": "mittel", "high": "Party"}
 AUTODJ_HISTORY = 25
 # Demo-Bibliothek (Titel der Demo-Quelle + ein paar weitere, damit „passende Titel" etwas zeigen)
 DEMO = {
@@ -297,14 +299,32 @@ class Sidecar:
                 return p
         return None
 
-    def matching(self, file: str | None, limit: int = 8) -> list[dict]:
-        """Harmonisch passende Titel zum gegebenen (oder laufenden) Titel, beste zuerst."""
+    @staticmethod
+    def mean_energy(e: dict) -> float | None:
+        """Mittlere Energie eines Titels 0..1: aus der Kurve `energy[]`, ersatzweise aus der Lautheit (LUFS)."""
+        curve = e.get("energy") or []
+        lufs = e.get("lufs")
+        from_lufs = max(0.0, min(1.0, (float(lufs) + 20.0) / 12.0)) if lufs is not None else None   # -20 → 0, -8 → 1
+        if curve:
+            c = sum(float(v) for v in curve) / len(curve) / 100.0
+            return round(0.6 * c + 0.4 * from_lufs, 3) if from_lufs is not None else round(c, 3)
+        return from_lufs
+
+    def matching(self, file: str | None, limit: int = 8, mood: str | None = None) -> list[dict]:
+        """Harmonisch passende Titel zum gegebenen (oder laufenden) Titel, beste zuerst.
+
+        `mood` (Auto-DJ-Stimmung): ruhig/mittel/Party ziehen Titel mit passender Energie nach vorn,
+        `auto` hält die Energie des laufenden Titels."""
         if file is None:
             file = self.app.player.snapshot().get("file") or ""
         file = self.original_for(file) if file else file
         cur = self.load(file) if file else None
         if not cur:
             return []
+        mood = mood or self.autodj.get("mood") or "auto"
+        target = MOODS.get(mood)
+        if target is None:
+            target = self.mean_energy(cur)
         out = []
         for rel, e in self.index().items():
             if rel == file:
@@ -314,7 +334,10 @@ class Sidecar:
             if k <= 0 or b <= 0:
                 continue
             score = 0.6 * k + 0.4 * b
-            out.append({**self._display(rel, e), "score": round(score, 3)})
+            energy = self.mean_energy(e)
+            if target is not None and energy is not None:
+                score *= 0.75 + 0.25 * (1.0 - min(1.0, abs(energy - target) / 0.5))   # bis −25 % bei falscher Stimmung
+            out.append({**self._display(rel, e), "energy": energy, "score": round(score, 3)})
         out.sort(key=lambda x: -x["score"])
         return out[:limit]
 
@@ -371,9 +394,15 @@ class Sidecar:
 
     # -- Auto-DJ: passenden Titel rechtzeitig einreihen -------------------------------------
     def autodj_snapshot(self) -> dict:
-        return {**self.autodj, "available": bool(self.index()), "last": self._history[-1] if self._history else None}
+        return {**AUTODJ_DEFAULTS, **self.autodj, "available": bool(self.index()),
+                "last": self._history[-1] if self._history else None, "moods": MOOD_LABELS}
 
-    async def set_autodj(self, on: bool | None = None, crossfade: int | None = None, lead: int | None = None) -> dict:
+    async def set_autodj(self, on: bool | None = None, crossfade: int | None = None, lead: int | None = None,
+                         mood: str | None = None) -> dict:
+        if mood is not None:
+            if mood not in MOODS:
+                raise ValueError(f"Unbekannte Stimmung: {mood}")
+            self.autodj["mood"] = mood
         if crossfade is not None:
             self.autodj["crossfade"] = max(0, min(15, int(crossfade)))
         if lead is not None:
@@ -515,7 +544,11 @@ async def sidecar_autodj_set(request):
     except ValueError:
         data = {}
     try:
-        snap = await _sc(request).set_autodj(on=data.get("on"), crossfade=data.get("crossfade"), lead=data.get("lead"))
+        try:
+            snap = await _sc(request).set_autodj(on=data.get("on"), crossfade=data.get("crossfade"), lead=data.get("lead"),
+                                                 mood=data.get("mood"))
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
     except (TypeError, ValueError):
         raise web.HTTPBadRequest(text="ungültige Werte")
     return web.json_response(snap)

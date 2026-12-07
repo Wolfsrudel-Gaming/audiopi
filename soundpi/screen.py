@@ -31,13 +31,14 @@ MODES = {"auto": "Automatisch (Cover + Visualisierung, sonst Uhr/Diaschau)", "co
 THEMES = {"neon": "Neon (türkis/magenta)", "warm": "Warm (orange/rot)", "ice": "Eis (blau/weiß)",
           "mono": "Schwarz-weiß", "rainbow": "Regenbogen (wandert)",
           "contrast": "Kontrast (weiß/gelb, für schwache Beamer)"}
-VISUALS = {"bars": "Balken", "rings": "Ringe", "particles": "Funken", "wave": "Welle", "tunnel": "Tunnel"}
+VISUALS = {"bars": "Balken", "rings": "Ringe", "particles": "Funken", "wave": "Welle", "tunnel": "Tunnel",
+           "light": "Lichtorgel"}
 PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 VIDEO_SUFFIXES = (".mp4", ".webm", ".mov", ".m4v")     # stumme Clips in der Diaschau (Chromium: H.264/VP9)
 DJ_BPM = 124.0                                          # Takt für die Visualisierung, wenn Mixxx auflegt
 DEFAULTS = {"mode": "auto", "theme": "neon", "visual": "bars", "text": "", "text_until": 0.0, "clock": True,
             "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True,
-            "boost": False, "kids_calm": True, "energy": True, "party": False}
+            "boost": False, "kids_calm": True, "energy": True, "party": False, "blackout": False}
 LRC_LINE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
 DEMO_LYRICS = [(0.0, "Soundpi – Demo"), (4.0, "Dieser Text läuft zeitsynchron mit"), (8.0, "zum Takt der Musik"),
                (12.0, "Zeile für Zeile, wie Karaoke"), (16.0, "Liedtexte kommen von LRCLIB"), (20.0, "(frei, ohne Konto)")]
@@ -110,7 +111,7 @@ class Screen:
             seconds = data.get("text_seconds")
             s["text_until"] = (time.time() + max(3, min(3600, float(seconds)))) if s["text"] and seconds else \
                 (time.time() + 3600 * 24 if s["text"] else 0.0)
-        for key in ("clock", "lyrics", "show_next", "wishes", "boost", "kids_calm", "energy", "party"):
+        for key in ("clock", "lyrics", "show_next", "wishes", "boost", "kids_calm", "energy", "party", "blackout"):
             if key in data:
                 s[key] = bool(data[key])
         if "slideshow_seconds" in data:
@@ -317,7 +318,7 @@ async def screen_get(request):
 @routes.post("/api/screen")
 async def screen_set(request):
     """{"mode", "theme", "visual", "text", "text_seconds", "clock", "slideshow_seconds", "intensity", "lyrics",
-    "show_next", "wishes", "boost", "kids_calm", "energy", "party"}"""
+    "show_next", "wishes", "boost", "kids_calm", "energy", "party", "blackout"}"""
     try:
         data = await request.json()
     except ValueError:

@@ -53,6 +53,7 @@ class Party:
                 self.data["before"] = {
                     "screen": {k: screen.settings[k] for k in SCREEN_KEYS if k in screen.settings},
                     "autodj": bool(sidecar.autodj_snapshot().get("on")),
+                    "mood": sidecar.autodj_snapshot().get("mood", "auto"),
                     "wishes": bool(wishes.settings.get("enabled", True)),
                 }
                 self.data["since"] = time.time()
@@ -63,13 +64,13 @@ class Party:
                 settings["theme"] = theme
             screen.update(settings)
             if sidecar.autodj_snapshot().get("available"):
-                await sidecar.set_autodj(on=True)
+                await sidecar.set_autodj(on=True, mood="high")
             wishes.update_settings({"enabled": True})
         elif self.data["on"]:
             before = self.data.get("before") or {}
             screen.update({**(before.get("screen") or {}), "party": False})
             if "autodj" in before and sidecar.autodj_snapshot().get("available"):
-                await sidecar.set_autodj(on=bool(before["autodj"]))
+                await sidecar.set_autodj(on=bool(before["autodj"]), mood=before.get("mood", "auto"))
             if "wishes" in before:
                 wishes.update_settings({"enabled": bool(before["wishes"])})
             self.data["before"] = {}

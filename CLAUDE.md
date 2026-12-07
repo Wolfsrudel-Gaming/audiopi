@@ -232,6 +232,13 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `music`). `start` = `mixxx -f` in der Desktop-Sitzung (runuser + Wayland-Umgebung wie service.sh), Soundpi
   pausiert vorher. API `GET/POST /api/dj` (`start|stop|setup`), `state.dj`, Karte System → DJ-Modus.
   Streaming-Dienste gehen in Mixxx nicht; Tidal-DJ-Abo nur mit Serato/VirtualDJ am Laptop (docs/dj).
+- **Auto-DJ-Energie / Lichtorgel / Beamer dunkel:** `sidecar.MOODS` (auto None, calm 0.3, mid 0.55, high 0.85),
+  `Sidecar.mean_energy(e)` (0,6·Kurve + 0,4·LUFS-Abbildung −20…−8 dB), `matching(mood=)` dämpft den Score bis −25 % bei
+  falscher Energie, `autodj.mood` in autodj.json, `POST /api/sidecar/autodj {"mood"}` (400 bei unbekannt), Snapshot
+  trägt `moods` (Labels); Party setzt `mood="high"` und stellt `before.mood` zurück; Chip `#np-mood`. Beamer: Visual
+  `light` (drawLight: drei Radialfelder aus dem Pseudo-Spektrum, Farbwechsel je Schlag, Grundlicht mit Pegel),
+  `screen.json → blackout` (body[data-blackout]: alles unsichtbar, draw() zeichnet nichts), Taste `0`, Knopf
+  `#screen-blackout`. `Analyzer` in djstream.py rechnet mit numpy (0,02 ms je 20-ms-Block), Rückfall reine Python-Schleife.
 - **Mixxx-Übertragung** (`soundpi/djstream.py`): eigener asyncio-Server (kein aiohttp – libshout schickt `PUT`/`SOURCE`
   ohne Content-Length) auf `[dj] stream_port` 8097, Mount `/dj/stream`, Basic-Auth `source:<data_dir/dj-stream.json>`,
   `Expect: 100-continue` → `100 Continue`, sonst `200 OK`; Titel über `GET /admin/metadata?mode=updinfo&song=…`
@@ -474,6 +481,8 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Laptop-Mix über die Anlage per aplay, Mixxx-Profil aus dj.sh) (2026-12-07; pytest mit echtem Ogg-Stream + ffmpeg
       und aplay-Attrappe, Beamer/Display in Chromium mit Live-Stream). Offen auf echter Hardware: libshout PUT/SOURCE
       von Mixxx 2.5, Verzögerung aplay, Strg+L merkt sich Mixxx?
+- [x] Auto-DJ mit Energie-Stimmung (halten/ruhig/mittel/Party, Party-Modus stellt Party ein), Beamer-Lichtorgel und
+      „Beamer dunkel“, Stream-Analyse mit numpy (2026-12-07; pytest, Beamer/Display in Chromium)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),
       Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,

@@ -204,3 +204,18 @@ def test_levels_in_dj_mode(env):
         assert (await sp.screen.levels())["dj"] is False
 
     loop.run_until_complete(go())
+
+
+def test_screen_light_visual_and_blackout(env):
+    c, loop, sp, tmp = env
+
+    async def go():
+        st = await (await c.get("/api/screen")).json()
+        assert st["visuals"]["light"] == "Lichtorgel" and st["blackout"] is False
+        r = await (await c.post("/api/screen", json={"visual": "light", "blackout": True})).json()
+        assert r["visual"] == "light" and r["blackout"] is True
+        assert sp.state()["screen"]["blackout"] is True
+        r = await (await c.post("/api/screen", json={"blackout": False})).json()
+        assert r["blackout"] is False
+
+    loop.run_until_complete(go())

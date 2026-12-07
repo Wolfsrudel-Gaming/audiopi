@@ -39,7 +39,7 @@ function elapsed() {
 let clockOffset = 0;
 function fmt(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
-const VISUALS = ["bars", "rings", "particles", "wave", "tunnel"];
+const VISUALS = ["bars", "rings", "particles", "wave", "tunnel", "light"];
 let partyPhase = 0;                      // Party: Cover und Visualisierung im Wechsel, Visualisierungen rotieren
 function kidsCalm() { return !FIXED_MODE && !!(S && S.kids && S.kids.enabled && SC && SC.kids_calm !== false); }
 function djRunning() { return !!(S && S.dj && S.dj.running); }
@@ -63,6 +63,7 @@ function applyState() {
   clockOffset = Date.now() / 1000 - S.server_time;
   document.body.dataset.theme = (SC && SC.theme) || "neon";
   document.body.dataset.boost = SC && SC.boost ? "1" : "";
+  document.body.dataset.blackout = SC && SC.blackout ? "1" : "";
   const n = now();
   const mode = effectiveMode();
   document.body.dataset.mode = mode;
@@ -224,6 +225,8 @@ function drawFlash(w, h, c3, drop) {
 function draw() {
   requestAnimationFrame(draw);
   watchFps();
+  if (document.body.dataset.blackout) { if (!draw.dark) { ctx.clearRect(0, 0, cv.width, cv.height); draw.dark = true; } return; }   // Beamer dunkel
+  draw.dark = false;
   const w = cv.width, h = cv.height; const { rms, peak, beat, build, drop } = levelNow();
   const [c1, c2, c3] = colors(); const visual = currentVisual(); const t = performance.now() / 1000;
   ctx.clearRect(0, 0, w, h);
@@ -241,6 +244,7 @@ function draw() {
   else if (visual === "rings") drawRings(w, h, c1, c2, c3, rms, beat, t, build);
   else if (visual === "particles") drawParticles(w, h, c1, c2, c3, rms, beat);
   else if (visual === "wave") drawWave(w, h, c1, c2, rms, beat, t);
+  else if (visual === "light") drawLight(w, h, c1, c2, c3, rms, beat, t);
   else drawTunnel(w, h, c1, c2, c3, rms, beat, build);
   ctx.globalAlpha = 1;
   if (mode !== "clock" && mode !== "slideshow") drawFlash(w, h, c3, drop);   // Drop: kurzer Blitz
@@ -312,10 +316,35 @@ function drawTunnel(w, h, c1, c2, c3, rms, beat, build) {
   ctx.globalAlpha = 1;
 }
 
+/* Lichtorgel: der Beamer als Partylicht – drei Felder (Bass/Mitten/Höhen aus dem Pseudo-Spektrum),
+   die Farbe wechselt mit jedem Schlag; auf eine helle Wand oder die Decke richten. */
+let lightIdx = 0, lightGate = 0;
+function drawLight(w, h, c1, c2, c3, rms, beat, t) {
+  const now = performance.now();
+  if (beat > 0.55 && now - lightGate > 280) { lightGate = now; lightIdx++; }
+  const cols = [c1, c2, c3];
+  const third = Math.floor(N / 3);
+  const band = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += bars[i]; return s / Math.max(1, b - a); };
+  const lv = [band(0, third) * 1.3 + beat * 0.6, band(third, 2 * third) * 1.4 + rms * 0.3, band(2 * third, N) * 1.6 + rms * 0.2];
+  const boost = document.body.dataset.boost ? 1.25 : 1;
+  for (let i = 0; i < 3; i++) {
+    const c = cols[(lightIdx + i) % 3];
+    const a = Math.min(1, (0.15 + lv[i] * 1.6) * boost);
+    const g = ctx.createRadialGradient(w * (i + 0.5) / 3, h / 2, 0, w * (i + 0.5) / 3, h / 2, Math.max(w / 3, h) * 0.9);
+    g.addColorStop(0, c); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(w * i / 3, 0, w / 3 + 2, h);
+  }
+  // Grundlicht atmet langsam mit dem Pegel
+  ctx.globalAlpha = Math.min(0.7, 0.12 + rms * 0.6 + beat * 0.3); ctx.fillStyle = cols[lightIdx % 3]; ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 1;
+  void t;
+}
+
 /* --- Tasten (nur zum Ausprobieren am PC) --------------------------------------------- */
 document.addEventListener("keydown", (e) => {
   const vis = VISUALS, themes = ["neon", "warm", "ice", "mono", "rainbow", "contrast"];
-  if (e.key >= "1" && e.key <= "5") post({ visual: vis[+e.key - 1] });
+  if (e.key >= "1" && e.key <= "6") post({ visual: vis[+e.key - 1] });
+  if (e.key === "0") post({ blackout: !(SC && SC.blackout) });
   if (e.key === "t") post({ theme: themes[(themes.indexOf(document.body.dataset.theme) + 1) % themes.length] });
   if (e.key === "b") post({ boost: !(SC && SC.boost) });
   if (e.key === "p") fetch("/api/party", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: !(S && S.party && S.party.on) }) }).catch(() => {});

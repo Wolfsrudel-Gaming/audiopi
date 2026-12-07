@@ -183,12 +183,14 @@ class Soundpi:
         if self.car:
             await self.car.start()
         self._busy_task = asyncio.create_task(self._busy_watch())
+        self.sidecar.start()
         log.info("Soundpi %s bereit auf http://%s:%s", __version__,
                  self.cfg["general"]["http_host"], self.cfg["general"]["http_port"])
 
     async def cleanup(self, app: web.Application) -> None:
         self._save_state()
         await self.screen.close()
+        await self.sidecar.stop()
         if self.car:
             await self.car.stop()
         if self.handsfree:
@@ -261,6 +263,7 @@ class Soundpi:
             "bt_output": self.btout.snapshot() if self.btout else None,
             "dj": self.dj.snapshot(),
             "screen": self.screen.brief(),
+            "autodj": self.sidecar.autodj_snapshot(),
             "kids": self.kids.snapshot(),
             "voice": self.voice,
             "timers": self.timers.snapshot(),

@@ -239,7 +239,12 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   (`SOUNDPI_DEMUCS` für Tests). Pi: `Soundpi.now()` = Player-Snapshot + `Sidecar.for_now()` (nur `extra.file` der
   MPD-/Demo-Quelle), Index `os.walk` über `*.soundpi.json` (60 s Cache), `matching()` (Camelot 1/0,9/0,8 × Tempo ±8 %),
   `play()` → `Source.play_file(uri, enqueue)` (MPD `addid uri +0`), `.lrc` neben der Datei → `Screen.lyrics(file=)`.
-  API `/api/sidecar[/matching|/stats|/play]`. Demo: `sidecar.DEMO` (6 Titel). Beamer-Pegel nutzen `bpm`/`beat_offset`.
+  API `/api/sidecar[/matching|/stats|/play|/autodj]`. Demo: `sidecar.DEMO` (6 Titel, synthetische Wellenform). Beamer-Pegel
+  nutzen `bpm`/`beat_offset`. **Auto-DJ** (`Sidecar.autodj`, `data_dir/autodj.json`: on/crossfade/lead): Task alle 2 s →
+  `autodj_step()` reiht `matching()[0]` (ohne die letzten 25) per `play_file(enqueue=True)` ein, sobald `duration-pos <
+  lead` (oder ab `outro_start`) und `now.next_file` leer; Ein/Aus setzt `Source.set_crossfade()` (MPD `crossfade`).
+  MPD-Snapshot trägt `next_file/next_title/next_artist/crossfade` (`status.nextsong` + `playlistinfo`), Demo-Quelle
+  hat `queued`. `state.autodj` = Snapshot (+`available`). Jetzt-Ansicht: Wellenform-Canvas (`#np-wave`) statt Balken.
 - **Beamer-/Party-Bild** (`soundpi/screen.py`, `ui/screen.*`, Route `/screen`): Einstellungen in
   `/var/lib/soundpi/screen.json` (`mode` auto|cover|visual|lyrics|text|slideshow|clock, `theme`, `visual`
   bars|rings|particles|wave|tunnel, `text`+`text_until`, `slideshow_seconds`, `intensity`, `lyrics`, `show_next`),
@@ -381,6 +386,9 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (`service.sh screen`), Profil `screen` für einen Beamer-Pi (2026-12-07; pytest, alle Modi in Chromium
       1920×1080 geprüft, ~47 fps). Offen auf echter Hardware: Fensterplatz unter labwc, LRCLIB-Erreichbarkeit,
       Pegel aus echtem CamillaDSP, Last auf dem Pi 4 mit Display + Beamer
+- [x] Auto-DJ (passenden Titel vor dem Ende einreihen, MPD-Crossfade, Verlauf), „Danach: …“ am Display und Beamer,
+      Wellenform im Fortschrittsbalken (2026-12-07; pytest gegen echten mpd 0.23 mit null-Ausgabe: addid +0,
+      nextsong, crossfade; Demo im Browser 1024×600)
 - [x] Songanalyse am PC → Sidecars (`scripts/pc/analyse.py`: BPM, Tonart/Camelot, LUFS, Wellenform, Stems per Demucs;
       `sync.sh`), Pi liest sie (`soundpi/sidecar.py`): Chips unter Jetzt, „Passt danach“ mit Einreihen, Beamer-Takt,
       `.lrc`-Vorrang (2026-12-07; pytest mit synthetischen Klick-Spuren + Kalibriersinus, Demo im Browser). Offen:

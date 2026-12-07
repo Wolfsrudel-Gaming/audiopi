@@ -7,6 +7,7 @@ kopiert nach `/srv/soundpi/music`. Hier nur lesen: aktueller Titel (`for_now`), 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -23,6 +24,8 @@ log = logging.getLogger(__name__)
 SUFFIX = ".soundpi.json"
 INDEX_TTL = 60.0
 BPM_TOLERANCE = 0.08
+AUTODJ_DEFAULTS = {"on": False, "crossfade": 4, "lead": 25}   # lead = Sekunden vor dem Ende einreihen
+AUTODJ_HISTORY = 25
 # Demo-Bibliothek (Titel der Demo-Quelle + ein paar weitere, damit „passende Titel" etwas zeigen)
 DEMO = {
     "Die Wellenreiter/Küstenstraße/Morgenlicht.flac": {"bpm": 124.0, "camelot": "8A", "key": "A-Moll", "lufs": -9.8,
@@ -38,6 +41,29 @@ DEMO = {
     "Trio Grau/Stille Tage/Fensterbank.flac": {"bpm": 128.0, "camelot": "3B", "key": "C#-Dur", "lufs": -10.0,
                                                "tags": {"title": "Fensterbank", "artist": "Trio Grau"}},
 }
+
+
+def _demo_waveform(seed: str, n: int = 240) -> list[int]:
+    """Deterministische Wellenform für die Demo (ruhiges Intro, voller Mittelteil, Ausklang)."""
+    import math
+    out = []
+    h = int(hashlib.sha1(seed.encode()).hexdigest()[:8], 16)
+    for i in range(n):
+        x = i / n
+        env = 0.35 + 0.65 * min(1.0, x / 0.12) * min(1.0, (1 - x) / 0.15)
+        wobble = 0.75 + 0.25 * math.sin(i * 0.9 + h % 7) * math.cos(i * 0.23 + h % 5)
+        out.append(int(round(100 * env * wobble)))
+    top = max(out) or 1
+    return [int(round(100 * v / top)) for v in out]
+
+
+for _k, _v in DEMO.items():
+    _v.setdefault("waveform", _demo_waveform(_k))
+    _v.setdefault("duration", 214.0)
+    _v.setdefault("intro_end", 24.0)
+    _v.setdefault("outro_start", 184.0)
+    _v.setdefault("beat_offset", 0.2)
+
 FIELDS = ("bpm", "bpm_confidence", "beat_offset", "key", "camelot", "key_confidence", "lufs", "peak_db",
           "gain_db", "intro_end", "outro_start", "stems")
 
@@ -84,7 +110,17 @@ class Sidecar:
         self._cache: dict[str, tuple[float, dict | None]] = {}
         self._index: dict[str, dict] = {}
         self._index_at = 0.0
-        self._demo_queue: list[str] = []
+        self.autodj = dict(AUTODJ_DEFAULTS)
+        self._autodj_path = Path(app.cfg.get("general", {}).get("data_dir") or "/var/lib/soundpi") / "autodj.json"
+        try:
+            saved = json.loads(self._autodj_path.read_text(encoding="utf-8"))
+            self.autodj.update({k: saved[k] for k in AUTODJ_DEFAULTS if k in saved})
+        except (OSError, ValueError):
+            pass
+        self.autodj["on"] = bool(self.autodj["on"])
+        self._history: list[str] = []
+        self._task: asyncio.Task | None = None
+        self._last_enqueued_for = ""
 
     # -- Lesen -----------------------------------------------------------------------------
     def path_for(self, file: str) -> Path | None:
@@ -220,6 +256,87 @@ class Sidecar:
             log.warning("Sidecar-Abspielen %s: %s", file, exc)
             return False
 
+    # -- Auto-DJ: passenden Titel rechtzeitig einreihen -------------------------------------
+    def autodj_snapshot(self) -> dict:
+        return {**self.autodj, "available": bool(self.index()), "last": self._history[-1] if self._history else None}
+
+    async def set_autodj(self, on: bool | None = None, crossfade: int | None = None, lead: int | None = None) -> dict:
+        if crossfade is not None:
+            self.autodj["crossfade"] = max(0, min(15, int(crossfade)))
+        if lead is not None:
+            self.autodj["lead"] = max(10, min(90, int(lead)))
+        if on is not None:
+            self.autodj["on"] = bool(on)
+        try:
+            self._autodj_path.parent.mkdir(parents=True, exist_ok=True)
+            self._autodj_path.write_text(json.dumps(self.autodj), encoding="utf-8")
+        except OSError as exc:
+            log.warning("Auto-DJ-Einstellungen: %s", exc)
+        lib = self.app.player.library
+        if lib and hasattr(lib, "set_crossfade"):
+            try:
+                await lib.set_crossfade(self.autodj["crossfade"] if self.autodj["on"] else 0)
+            except (ConnectionError, OSError) as exc:
+                log.debug("Crossfade: %s", exc)
+        if self.autodj["on"]:
+            await self.autodj_step()
+        self.app.changed()
+        return self.autodj_snapshot()
+
+    def start(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self._autodj_loop())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            self._task = None
+
+    async def _autodj_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(2.0)
+                if self.autodj["on"]:
+                    await self.autodj_step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 – Auto-DJ darf den Core nicht reißen
+                log.exception("Auto-DJ")
+
+    async def autodj_step(self) -> str | None:
+        """Kurz vor dem Ende eines analysierten Titels (ohne Nachfolger) den besten passenden einreihen."""
+        now = self.app.now()
+        file = now.get("file") or ""
+        if not file or now.get("status") != "play" or not now.get("analysed"):
+            return None
+        if file not in self._history:
+            self._history.append(file)
+            del self._history[:-AUTODJ_HISTORY]
+        if now.get("next_file") or self._last_enqueued_for == file:
+            return None
+        duration = float(now.get("duration") or 0)
+        pos = float(now.get("elapsed") or 0) + (time.time() - float(now.get("elapsed_at") or time.time()))
+        lead = float(self.autodj["lead"])
+        outro = float(now.get("outro_start") or 0)
+        if outro and duration - outro > lead:
+            lead = min(60.0, duration - outro)
+        if duration <= 0 or duration - pos > lead:
+            return None
+        cands = [m for m in self.matching(file, limit=30) if m["file"] not in self._history]
+        if not cands:
+            cands = self.matching(file, limit=30)       # alles schon gespielt: Wiederholung erlauben
+        if not cands:
+            return None
+        pick = cands[0]["file"]
+        if await self.play(pick, enqueue=True):
+            self._last_enqueued_for = file
+            self._history.append(pick)
+            del self._history[:-AUTODJ_HISTORY]
+            log.info("Auto-DJ: %s → %s", file, pick)
+            self.app.changed()
+            return pick
+        return None
+
     # -- Liedtext-Datei neben dem Titel ------------------------------------------------------
     def lrc_text(self, file: str) -> str | None:
         if self.app.demo:
@@ -271,6 +388,24 @@ async def sidecar_matching(request):
 @routes.get("/api/sidecar/stats")
 async def sidecar_stats(request):
     return web.json_response(_sc(request).stats())
+
+
+@routes.get("/api/sidecar/autodj")
+async def sidecar_autodj_get(request):
+    return web.json_response(_sc(request).autodj_snapshot())
+
+
+@routes.post("/api/sidecar/autodj")
+async def sidecar_autodj_set(request):
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    try:
+        snap = await _sc(request).set_autodj(on=data.get("on"), crossfade=data.get("crossfade"), lead=data.get("lead"))
+    except (TypeError, ValueError):
+        raise web.HTTPBadRequest(text="ungültige Werte")
+    return web.json_response(snap)
 
 
 @routes.post("/api/sidecar/play")

@@ -185,11 +185,15 @@ python3 scripts/pc/analyse.py --stems Party/     # zusätzlich Stems (Gesang, Dr
 scripts/pc/sync.sh ~/Musik                       # rsync nach soundpi.local:/srv/soundpi/music (oder Ordner aufs Netzlaufwerk kopieren)
 ```
 
-Am Display erscheinen unter **Jetzt** die Chips `124 BPM · 8A · A-Moll · -10 LUFS` und darunter **Passt danach:**
-bis zu drei harmonisch passende Titel (gleiche Tonart, Nachbar im Camelot-Rad oder Dur/Moll-Partner, Tempo ±8 %,
+Am Display erscheinen unter **Jetzt** die Chips `124 BPM · 8A · A-Moll · -10 LUFS`, der Fortschrittsbalken wird zur
+**Wellenform** (mit Intro-/Outro-Marke) und darunter stehen **Passt danach:** zwei harmonisch passende Titel (gleiche Tonart, Nachbar im Camelot-Rad oder Dur/Moll-Partner, Tempo ±8 %,
 halbes/doppeltes Tempo gedämpft) – antippen reiht den Titel direkt hinter den laufenden ein. Der Beamer bildet
 die Pegel zum echten Takt nach (BPM + erster Schlag), **Musik** zeigt, wie viele Titel analysiert sind.
-Eine `Titel.lrc` neben der Datei hat beim Liedtext Vorrang vor LRCLIB. Schnittstelle: `GET /api/sidecar`,
+**Auto-DJ** (Chip in derselben Zeile) reiht kurz vor dem Ende jedes analysierten Titels automatisch den besten passenden
+ein, meidet die letzten 25 gespielten und schaltet die MPD-Überblendung ein (4 s, `POST /api/sidecar/autodj
+{"on": true, "crossfade": 4, "lead": 25}`; `lead` = Sekunden vor dem Ende, bei bekanntem Outro-Beginn entsprechend
+früher). Der Beamer und die Jetzt-Ansicht zeigen „Danach: …“. Eine `Titel.lrc` neben der Datei hat beim Liedtext
+Vorrang vor LRCLIB. Schnittstelle: `GET /api/sidecar`,
 `GET /api/sidecar/matching?file=…`, `POST /api/sidecar/play {"file": …, "enqueue": true}`, `GET /api/sidecar/stats`.
 
 ### Beamer / Party-Bild (`/screen`)

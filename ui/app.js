@@ -203,22 +203,48 @@ function renderDjInfo(n) {
   }
   const file = n.analysed && n.file ? n.file : null;
   if (file !== matchFile) { matchFile = file; loadMatching(file); }
+  loadWave(n);
+  renderNext(n);
 }
+function renderNext(n) {
+  const a = S.autodj || {};
+  const row = $("#np-match");
+  const local = n.kind === "library";
+  const show = local && (a.available || n.next_title || matchItems.length);
+  row.classList.toggle("hidden", !show);
+  $(".np-info").classList.toggle("compact", !!(n.analysed && n.bpm));
+  if (!show) return;
+  $("#np-autodj").classList.toggle("active", !!a.on);
+  $("#np-autodj").classList.toggle("hidden", !a.available);
+  const t = $("#np-next-text");
+  if (n.next_title) t.innerHTML = `Danach: <b>${esc(n.next_title)}</b>${n.next_artist ? ` – ${esc(n.next_artist)}` : ""}`;
+  else if (matchItems.length) t.textContent = "Passt danach:";
+  else t.textContent = a.on ? "Auto-DJ reiht kurz vor dem Ende einen passenden Titel ein." : "";
+}
+function initAutoDj() {
+  $("#np-autodj").onclick = safe(async () => {
+    const on = !(S.autodj && S.autodj.on);
+    const r = await api("/api/sidecar/autodj", { on });
+    toast(on ? `Auto-DJ an – Überblendung ${r.crossfade} s` : "Auto-DJ aus");
+  });
+}
+let matchItems = [];
 async function loadMatching(file) {
-  const box = $("#np-match");
-  if (!file) { box.classList.add("hidden"); box.innerHTML = ""; return; }
-  let items = [];
-  try { items = await api(`/api/sidecar/matching?file=${encodeURIComponent(file)}&limit=3`); } catch (e) { items = []; }
-  if (matchFile !== file) return;
-  if (!items.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
-  box.innerHTML = `<small>Passt danach:</small>` + items.map((it) => `
-    <button data-file="${esc(it.file)}"><b>${esc(it.title)}</b>
-      <small>${esc(it.artist || "")}${it.artist ? " · " : ""}${Math.round(it.bpm)} BPM · ${esc(it.camelot || "")}</small></button>`).join("");
-  box.classList.remove("hidden");
-  $$("button", box).forEach((b) => b.onclick = safe(async () => {
-    await api("/api/sidecar/play", { file: b.dataset.file, enqueue: true });
-    toast(`Eingereiht: ${$("b", b).textContent}`);
-  }));
+  const box = $("#np-match-items");
+  matchItems = [];
+  box.innerHTML = "";
+  if (file) {
+    try { matchItems = await api(`/api/sidecar/matching?file=${encodeURIComponent(file)}&limit=2`); } catch (e) { matchItems = []; }
+    if (matchFile !== file) return;
+    box.innerHTML = matchItems.map((it) => `
+      <button data-file="${esc(it.file)}"><b>${esc(it.title)}</b>
+        <small>${esc(it.artist || "")}${it.artist ? " · " : ""}${Math.round(it.bpm)} BPM · ${esc(it.camelot || "")}</small></button>`).join("");
+    $$("button", box).forEach((b) => b.onclick = safe(async () => {
+      await api("/api/sidecar/play", { file: b.dataset.file, enqueue: true });
+      toast(`Eingereiht: ${$("b", b).textContent}`);
+    }));
+  }
+  if (S && S.now) renderNext(S.now);
 }
 async function loadAnalysedHint() {
   const el = $("#lib-analysed");
@@ -241,6 +267,49 @@ function tickProgress() {
   $("#np-progress .fill").style.width = `${(pos / n.duration) * 100}%`;
   $("#np-progress .pos").textContent = fmtTime(pos);
   $("#np-progress .dur").textContent = fmtTime(n.duration);
+  if (wave.file === n.file && wave.data) drawWave(pos / n.duration);
+}
+
+/* --- Wellenform aus dem Sidecar im Fortschrittsbalken ---------------------------- */
+const wave = { file: null, data: null, intro: 0, outro: 0 };
+async function loadWave(n) {
+  const file = n.analysed && n.file ? n.file : null;
+  if (file === wave.file) return;
+  wave.file = file; wave.data = null;
+  $("#np-progress").classList.remove("wave"); $("#np-wave").classList.add("hidden");
+  if (!file) return;
+  try {
+    const d = await api(`/api/sidecar?file=${encodeURIComponent(file)}`);
+    if (wave.file !== file || !Array.isArray(d.waveform) || !d.waveform.length) return;
+    wave.data = d.waveform; wave.intro = d.intro_end || 0; wave.outro = d.outro_start || 0;
+    $("#np-progress").classList.add("wave"); $("#np-wave").classList.remove("hidden");
+    tickProgress();
+  } catch (e) { /* ohne Wellenform bleibt der Balken */ }
+}
+function drawWave(frac) {
+  const c = $("#np-wave"), w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const bars = wave.data, n = bars.length, bw = w / n, gap = Math.min(1.5, bw * 0.3);
+  const played = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#fff";
+  const rest = getComputedStyle(document.documentElement).getPropertyValue("--panel-2").trim() || "#333";
+  const dur = S.now.duration || 1;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(2, (bars[i] / 100) * h);
+    const x = i * bw, done = (i + 0.5) / n <= frac;
+    ctx.fillStyle = done ? played : rest;
+    ctx.globalAlpha = done ? 1 : 0.9;
+    ctx.fillRect(x + gap / 2, (h - v) / 2, Math.max(1, bw - gap), v);
+  }
+  ctx.globalAlpha = 0.6; ctx.fillStyle = played;
+  for (const t of [wave.intro, wave.outro]) {
+    if (t > 0 && t < dur) ctx.fillRect((t / dur) * w - 0.5, 0, 1, h);
+  }
+  ctx.globalAlpha = 1;
 }
 
 /* --- Lautstärke ------------------------------------------------------------------- */
@@ -255,6 +324,7 @@ function renderVolume() {
   if (!draggingVolume) paintVolume(S.volume);
 }
 function initSlider() {
+  initAutoDj();
   const el = $("#vol-slider");
   let sendTimer = null, pending = null;
   const valueAt = (e) => {

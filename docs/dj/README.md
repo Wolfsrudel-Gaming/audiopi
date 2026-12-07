@@ -67,7 +67,10 @@ ITU-R BS.1770 (K-Bewertung, Gate). Geprüft an synthetischen Klick-Spuren (128/9
 
 Am Pi (`soundpi/sidecar.py`): `now` trägt `bpm/camelot/key/lufs/beat_offset/stems/analysed`, Vorschläge
 „Passt danach“ (Camelot-Regeln: gleich 1,0 · Nachbar 0,9 · Dur/Moll-Partner 0,8; Tempo ±8 %, halb/doppelt ×0,6),
-Einreihen hinter den laufenden Titel (MPD `addid +0`), Beamer-Pegel zum echten Takt.
+Einreihen hinter den laufenden Titel (MPD `addid +0`), Beamer-Pegel zum echten Takt. **Auto-DJ**: alle 2 s prüft der
+Core den laufenden Titel; ist er analysiert, hat keinen Nachfolger in der Warteschlange und bleiben weniger als
+`lead` s (bzw. ab `outro_start`), wird der beste Kandidat außerhalb der letzten 25 eingereiht; MPD-`crossfade`
+übernimmt die Überblendung (kein eigener Mixer nötig). Wellenform aus dem Sidecar im Fortschrittsbalken.
 
 Noch nicht gebaut: Stems abspielen (vier Spuren über CamillaDSP mischen, „Gesang raus“), Beatgrid-Übergänge
 in der Warteschlange, Wellenform am Touch.
@@ -121,7 +124,7 @@ Noch nicht gebaut: Videos, WebGL-Shader, Kinder-Ruhebild auf dem Beamer, Stems-A
 
 1. ~~`/screen` als Seite + Profil `screen` (Beamer-Pi)~~ – umgesetzt (Abschnitt 4).
 2. ~~Sidecar-Format + PC-Skript `scripts/pc/analyse.py`~~ – umgesetzt (Abschnitt 2).
-3. ~~Bibliothek: BPM/Tonart anzeigen, „passende Titel“~~ – umgesetzt (Jetzt-Ansicht); offen: Warteschlange mit Beat-Übergang.
+3. ~~Bibliothek: BPM/Tonart anzeigen, „passende Titel“, Warteschlange mit Übergang~~ – umgesetzt (Auto-DJ + MPD-Crossfade; echtes Beatmatching bleibt Mixxx).
 4. Stems abspielen (vier Spuren über CamillaDSP-Mixer, Fader am Touch).
 5. ~~Betriebsart `dj`: Mixxx auf dem Pi 5 starten~~ – umgesetzt als Baustein `--dj` (System → DJ-Modus).
 6. Tidal-Abgleich und Einkaufsliste.

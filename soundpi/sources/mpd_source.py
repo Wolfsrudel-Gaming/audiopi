@@ -100,7 +100,29 @@ class MpdSource(Source):
                 duration=float(status.get("duration", song.get("time", 0)) or 0),
                 extra={"kind": "library", "file": uri},
             )
+            fields["extra"].update(await self._next_info(status))
         self.update(status=state, elapsed=float(status.get("elapsed", 0) or 0), **fields)
+
+    async def _next_info(self, status: dict) -> dict:
+        """Nächster Titel der Warteschlange (für Beamer „Danach: …“ und Auto-DJ) + Crossfade."""
+        out = {"next_file": None, "next_title": None, "next_artist": None,
+               "crossfade": int(status.get("xfade", 0) or 0)}
+        nxt = status.get("nextsong")
+        if nxt is None:
+            return out
+        try:
+            rows = await self.client.playlistinfo(nxt)
+        except (CommandError, ConnectionError, OSError):
+            return out
+        if rows:
+            s = rows[0]
+            uri = s.get("file", "")
+            out.update(next_file=uri, next_title=s.get("title") or uri.rsplit("/", 1)[-1],
+                       next_artist=s.get("artist", ""))
+        return out
+
+    async def set_crossfade(self, seconds: int) -> None:
+        await self._cmd("crossfade", max(0, min(30, int(seconds))))
 
     # -- Steuerung ----------------------------------------------------------
 

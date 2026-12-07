@@ -35,6 +35,8 @@ class DemoSource(Source):
         super().__init__()
         self.connected = True
         self.index = 0
+        self.queued: list[str] = []
+        self.crossfade = 0
         self._load(status="play", elapsed=62.0)
 
     def _load(self, **extra) -> None:
@@ -42,6 +44,19 @@ class DemoSource(Source):
         self.update(title=t, artist=a, album=al, cover=_cover(c1, c2, t[0]),
                     duration=float(dur),
                     **{"elapsed": 0.0, "extra": {"kind": "library", "file": f"{a}/{al}/{t}.flac"}, **extra})
+
+    def snapshot(self) -> dict:
+        s = super().snapshot()
+        if s.get("kind") == "library":
+            nxt = self.queued[0] if self.queued else None
+            s["next_file"] = nxt
+            s["next_title"] = nxt.rsplit("/", 1)[-1].rsplit(".", 1)[0] if nxt else None
+            s["next_artist"] = nxt.split("/", 1)[0] if nxt else None
+            s["crossfade"] = self.crossfade
+        return s
+
+    async def set_crossfade(self, seconds: int) -> None:
+        self.crossfade = int(seconds)
 
     async def play(self) -> None:
         self.update(status="play", elapsed=self.elapsed)
@@ -51,6 +66,9 @@ class DemoSource(Source):
         self.update(status="pause", elapsed=self.elapsed + (time.time() - self.elapsed_at))
 
     async def next(self) -> None:
+        if self.queued:
+            await self.play_file(self.queued.pop(0))
+            return
         self.index += 1
         self._load(status="play")
 
@@ -80,7 +98,8 @@ class DemoSource(Source):
         name = uri.rsplit("/", 1)[-1].rsplit(".", 1)[0]
         artist = uri.split("/", 1)[0]
         if enqueue:
-            self.queued = [*getattr(self, "queued", []), uri]
+            self.queued.append(uri)
+            self.on_change(self)
             return True
         for i, tr in enumerate(TRACKS):
             if tr[0] == name:

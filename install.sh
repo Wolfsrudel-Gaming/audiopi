@@ -400,6 +400,8 @@ usermod -aG audio soundpi
 getent group bluetooth >/dev/null && usermod -aG bluetooth soundpi
 # WLAN lesen/suchen als Dienstbenutzer (NetworkManager erlaubt es der Gruppe netdev; Regel zur Sicherheit)
 getent group netdev >/dev/null && usermod -aG netdev soundpi
+# Journal lesen (Dienst-Protokolle am Display, z. B. warum Music Assistant nicht läuft)
+getent group systemd-journal >/dev/null && usermod -aG systemd-journal soundpi
 install -d /etc/polkit-1/rules.d
 cat >/etc/polkit-1/rules.d/50-soundpi-network.rules <<'EOF'
 // Soundpi: der Dienstbenutzer darf NetworkManager bedienen (WLAN suchen/verbinden, Hotspot am Display)

@@ -199,6 +199,11 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
 - **Mehrere Bluetooth-Adapter:** `[bluetooth] adapter` (leer = hci0) ist der Hauptadapter für das Handy
   (A2DP-Sink/HFP); alle Adapter werden eingeschaltet, Suche läuft auf allen, Kopfhörer/Lautsprecher
   (A2DP-Quelle) bevorzugt auf dem zweiten Adapter (USB-Stick). `info()["adapters"]`, je Gerät `adapter`.
+- **Music-Assistant-Diagnose am Display:** `Soundpi.streaming_health()` (`systemctl show` der Einheiten
+  `soundpi-music-assistant[-docker]`, GET auf `music_assistant.url`, `journalctl -u … -n 12 -o cat` – soundpi in
+  Gruppe `systemd-journal`, Installer-Warnungen aus install.json) → `GET /api/streaming/health`, im Login-Dialog
+  (`renderLogin`) mit „Neu starten“ (`POST /api/streaming/restart`, sudoers) und „Nachinstallieren“
+  (`POST /api/system/mode {"streaming": true}`). „Verbindung abgelehnt“ auf :8095 = Dienst läuft nicht.
 - **Service-Zugriff ohne SSH:** `scripts/service.sh status|ssh on|off|terminal|desktop|kiosk` (sudoers
   `SOUNDPI_SERVICE`), startet Programme in der Desktop-Sitzung von `TARGET_USER` (runuser + WAYLAND_DISPLAY
   aus `/run/user/<uid>`); `GET/POST /api/system/service`; Desktop-Symbol `~/Desktop/soundpi.desktop` führt
@@ -308,6 +313,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       (`http_host 0.0.0.0`), Touch-Scrollen (Kiosk-Schalter + Zieh-Scrollen), Service-Karte (SSH/Terminal/
       Desktop ohne SSH), eigenes WLAN mit QR + Rückfall, WLAN-Verbinden ohne `--ask`, zwei Bluetooth-
       Adapter (JBL-Kopfhörer + Handy) (2026-12-07; pytest gegen nmcli-/BlueZ-Attrappen, Demo im Browser)
+- [x] Music Assistant läuft nicht (Port 8095 „Verbindung abgelehnt“): Diagnose, Protokoll, Neustart und
+      Nachinstallieren im Dialog „Konten verbinden“ (2026-12-07; pytest mit systemctl/journalctl-Attrappen, Demo)
+- [ ] Offen auf echter Hardware: warum Music Assistant auf dem Pi nicht läuft (Protokoll am Display ansehen),
+      Journal-Leserecht der Gruppe systemd-journal
 - [ ] Offen auf echter Hardware: Hotspot mit echtem NetworkManager (dnsmasq-base, Lease-Datei lesbar?,
       Heimnetz kehrt nach „aus“ zurück?), `--simulate-touch-screen-with-mouse` am Elecrow-Display, polkit-
       Regel, `Soundpi Master`-Softvol erscheint erst nach erstem Öffnen, USB-Bluetooth-Stick als A2DP-Quelle

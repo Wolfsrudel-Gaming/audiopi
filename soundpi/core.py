@@ -51,6 +51,8 @@ MODE_SCRIPT = "/opt/soundpi/scripts/mode.sh"
 INSTALL_LOG = "/var/log/soundpi-install.log"
 SERVICE_SCRIPT = "/opt/soundpi/scripts/service.sh"   # SSH an/aus, Terminal/Desktop/Oberfläche am Display
 SERVICE_ACTIONS = ("ssh-on", "ssh-off", "terminal", "desktop", "kiosk")
+MA_UNITS = ("soundpi-music-assistant", "soundpi-music-assistant-docker")   # nativ (uv) bzw. Docker
+MA_NATIVE_BIN = "/opt/soundpi/ma/venv/bin/mass"
 # Bausteine, die sich am Display einzeln dazu- oder abschalten lassen (Schlüssel in install.conf -> API-Name)
 MODULES = {"VOICE": "voice", "STREAMING": "streaming", "TIDAL": "tidal", "BT": "bluetooth"}
 SYSTEM_ACTIONS = {  # jede Liste: Dienste, die einzeln neu gestartet werden
@@ -80,6 +82,7 @@ class Soundpi:
         self.demo_install = {"full": False, "dsp": bool(cfg["dsp"].get("enabled")), "multiroom": "off",
                              "voice": True, "streaming": True, "tidal": False, "bluetooth": True}
         self._demo_switch_until = 0.0
+        self.demo_ma = {"unit": "soundpi-music-assistant", "service": "active", "reachable": True, "log": []}
         self.demo_service = {"ssh": "off", "kiosk": True, "session": True, "user": "pi", "terminal": "lxterminal"}
         # Klangprozessor (CamillaDSP): Lautstärke läuft dann über dessen Main-Fader
         self.dsp: Dsp | None = None
@@ -311,6 +314,52 @@ class Soundpi:
         except (OSError, ValueError):
             pass
         return info
+
+    async def streaming_health(self) -> dict:
+        """Läuft Music Assistant wirklich? Dienst-Zustand, Port (:8095) und letzte Journalzeilen fürs Display.
+
+        "Verbindung abgelehnt" am Handy heißt fast immer: der Dienst läuft nicht (Installation ohne Docker
+        fehlgeschlagen oder noch nicht fertig, erster Start dauert Minuten). Das hier zeigt es am Display,
+        statt nur eine Adresse auszugeben.
+        """
+        ma = self.streaming
+        url = self.cfg["music_assistant"]["url"]
+        health = {"enabled": bool(self.cfg["music_assistant"].get("enabled", True)),
+                  "connected": bool(ma and ma.connected), "status": ma.status_text if ma else "nicht installiert",
+                  "unit": None, "service": None, "installed": False, "reachable": False, "log": [],
+                  "warnings": [], "url": url}
+        if self.demo:
+            return {**health, **self.demo_ma, "installed": True}
+        for unit in MA_UNITS:
+            code, out = await run("systemctl", "show", unit, "-p", "LoadState,ActiveState,SubState,Result",
+                                  timeout=5)
+            props = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+            if code != 0 or props.get("LoadState") != "loaded":
+                continue
+            health["unit"] = unit
+            health["service"] = props.get("ActiveState", "unknown")
+            if props.get("SubState") and props["SubState"] not in ("running", "dead"):
+                health["service"] += f" ({props['SubState']})"
+            if props.get("Result") not in (None, "", "success"):
+                health["service"] += f", {props['Result']}"
+            break
+        health["installed"] = os.access(MA_NATIVE_BIN, os.X_OK) or health["unit"] == MA_UNITS[1]
+        try:
+            async with ClientSession() as s, s.get(url, timeout=3) as r:
+                health["reachable"] = r.status < 500
+        except Exception:  # noqa: BLE001 - jede Verbindungsstörung = nicht erreichbar
+            health["reachable"] = False
+        if health["unit"]:
+            code, out = await run("journalctl", "-u", health["unit"], "-n", "12", "--no-pager", "-o", "cat",
+                                  timeout=8)
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            if code == 0 and lines and not lines[0].startswith("-- No entries"):
+                health["log"] = lines[-12:]
+            elif code != 0 and out.strip():
+                health["log"] = [out.strip().splitlines()[0][:160]]
+        result = self.install_info().get("result") or {}
+        health["warnings"] = [w for w in result.get("warnings", []) if "Music Assistant" in w or "ma-" in w]
+        return health
 
     async def service_status(self) -> dict:
         """Service-Zugriff (scripts/service.sh status): SSH, Oberfläche, Desktop-Sitzung, Benutzer."""
@@ -878,7 +927,26 @@ async def streaming_login(request):
     pw = next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("Passwort")), None)
     if request.remote not in ("127.0.0.1", "::1"):
         pw = None  # Passwort nur am Display selbst anzeigen, nicht im WLAN
-    return web.json_response({"url": url, "user": user, "password": pw})
+    return web.json_response({"url": url, "user": user, "password": pw, "health": await app.streaming_health()})
+
+
+@routes.get("/api/streaming/health")
+async def streaming_health(request):
+    """Zustand von Music Assistant: {"service": "active|failed|inactive|…", "reachable": bool, "log": [...]}."""
+    return web.json_response(await sp(request).streaming_health())
+
+
+@routes.post("/api/streaming/restart")
+async def streaming_restart(request):
+    """Music-Assistant-Dienst neu starten (sudoers SOUNDPI_RESTART) – vom Display aus, ohne SSH."""
+    app = sp(request)
+    if app.demo:
+        app.demo_ma.update(service="active", reachable=True, log=["Demo: Music Assistant neu gestartet"])
+        return web.json_response({"ok": True, "demo": True, "health": await app.streaming_health()})
+    health = await app.streaming_health()
+    unit = health["unit"] or MA_UNITS[0]
+    code, out = await run("sudo", "-n", "systemctl", "restart", unit, timeout=60)
+    return web.json_response({"ok": code == 0, "output": out.strip()[:300], "health": await app.streaming_health()})
 
 
 # -- Bluetooth ------------------------------------------------------------------
@@ -1059,6 +1127,9 @@ async def system_service_action(request):
     if app.demo:
         if action.startswith("ssh-"):
             app.demo_service["ssh"] = action[4:]
+        elif action == "terminal" and os.environ.get("SOUNDPI_DEMO_MA_DOWN"):
+            app.demo_ma.update(service="failed, exit-code", reachable=False,
+                               log=["mass: ModuleNotFoundError: No module named 'aiolibdatachannel'"])
         elif action in ("desktop", "kiosk"):
             app.demo_service["kiosk"] = action == "kiosk"
         return web.json_response({"ok": True, "demo": True, "output": f"Demo: {action}",

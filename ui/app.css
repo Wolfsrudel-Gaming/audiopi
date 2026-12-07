@@ -259,7 +259,7 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .card dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; font-size: 16px; }
 .card dt { color: var(--muted); }
 .card dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.card dd.bad { color: var(--warn); }
+.card dd.bad, .ma-down .bad, p.bad { color: var(--warn); }
 .services { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 16px; }
 .services li { display: flex; align-items: center; gap: 10px; }
 .services li i { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
@@ -462,3 +462,8 @@ main { display: grid; grid-template-rows: 64px 1fr 80px; min-width: 0; height: 1
 .hs-box .hs-text p .muted { display: inline-block; min-width: 64px; }
 .hs-box .hs-text .actions.one { margin-top: 8px; }
 .hs-msg { color: var(--danger); font-weight: 600; }
+
+/* Music Assistant läuft nicht: Zustand + Protokoll im Dialog „Konten verbinden“ */
+.ma-down { background: rgba(255, 90, 90, 0.08); border: 1px solid rgba(255, 90, 90, 0.35); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
+.ma-down .actions { margin: 8px 0 4px; }
+.ma-down pre.log { white-space: pre-wrap; max-height: 110px; overflow: auto; background: var(--panel); border-radius: 10px; padding: 6px 8px; margin: 6px 0; font-size: 11px; line-height: 1.35; word-break: break-all; }

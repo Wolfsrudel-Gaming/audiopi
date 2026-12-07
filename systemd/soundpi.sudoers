@@ -6,6 +6,7 @@ Cmnd_Alias SOUNDPI_RESTART = \
   /usr/bin/systemctl restart soundpi-voice, \
   /usr/bin/systemctl restart soundpi-squeezelite, \
   /usr/bin/systemctl restart soundpi-music-assistant, \
+  /usr/bin/systemctl restart soundpi-music-assistant-docker, \
   /usr/bin/systemctl restart soundpi-tidal-connect, \
   /usr/bin/systemctl restart bluealsa-aplay, \
   /usr/bin/systemctl restart snapserver, \

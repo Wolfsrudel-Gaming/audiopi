@@ -383,15 +383,64 @@ function initStreaming() {
 
 async function showLogin() {
   const r = await api("/api/streaming/login");
+  renderLogin(r);
+  $("#info").classList.remove("hidden");
+}
+
+function renderLogin(r) {
+  const h = r.health || {};
   const creds = r.user ? `<dl><dt>Benutzer</dt><dd>${esc(r.user)}</dd><dt>Passwort</dt><dd>${esc(r.password || "(nur am Display sichtbar)")}</dd></dl>` : "";
+  const down = !h.reachable;
+  // Läuft Music Assistant nicht, bringt die Adresse nichts ("Verbindung abgelehnt" am Handy) –
+  // dann Zustand, Protokoll und Abhilfe zeigen statt der Anleitung.
+  let state = "";
+  if (down) {
+    const why = !h.installed ? "Music Assistant ist nicht installiert (Installation fehlgeschlagen oder noch nicht fertig)."
+      : h.service === "active" ? "Dienst läuft, antwortet aber noch nicht – der erste Start dauert einige Minuten (Pakete werden nachgeladen)."
+      : h.service && h.service.startsWith("activating") ? "Dienst startet gerade – kurz warten."
+      : h.service && h.service.startsWith("failed") ? "Dienst ist abgestürzt."
+      : "Dienst läuft nicht.";
+    const log = (h.log || []).length ? `<pre class="log small">${esc(h.log.join("\n"))}</pre>` : "";
+    const warn = (h.warnings || []).map((w) => `<p class="small bad">${esc(w)}</p>`).join("");
+    state = `<div class="ma-down">
+      <p class="bad"><b>Music Assistant läuft nicht</b> – ${esc(why)}</p>
+      <p class="muted small">Dienst: ${esc(h.unit || "–")} · Zustand: ${esc(h.service || "nicht eingerichtet")}</p>
+      ${warn}${log}
+      <div class="actions">
+        <button class="btn" id="ma-restart"><i data-icon="restart"></i>Neu starten</button>
+        <button class="btn" id="ma-reinstall"><i data-icon="cloud"></i>Nachinstallieren</button>
+        <button class="btn ghost" id="ma-recheck">Erneut prüfen</button>
+      </div>
+      <p class="muted small">Nachinstallieren lädt Music Assistant erneut (System → Betriebsart zeigt den Fortschritt, dauert mit Internet 10–30 Minuten).</p>
+    </div>`;
+  }
   $("#info-body").innerHTML = `
-    <p>Konten verbindest du am Handy oder PC (im selben WLAN):</p>
-    <div class="big">${esc(r.url || "http://<IP-des-Soundpi>:8095")}</div>
+    ${state}
+    <p>Konten verbindest du am Handy oder PC (im selben WLAN)${down ? " – sobald Music Assistant läuft" : ""}:</p>
+    <div class="big ${down ? "muted" : ""}">${esc(r.url || "http://<IP-des-Soundpi>:8095")}</div>
     ${creds}
     <ol><li>Adresse öffnen und anmelden</li>
     <li>Einstellungen → Musikanbieter → <b>Spotify</b>, <b>Tidal</b> bzw. <b>YouTube Music</b> hinzufügen</li>
     <li>Mit deinem Konto anmelden – fertig, die Bibliothek erscheint hier unter „Streaming“</li></ol>`;
-  $("#info").classList.remove("hidden");
+  renderIcons($("#info-body"));
+  const recheck = safe(async () => { renderLogin(await api("/api/streaming/login")); });
+  const rs = $("#ma-restart");
+  if (rs) rs.onclick = safe(async () => {
+    rs.disabled = true; rs.textContent = "Startet …";
+    const res = await api("/api/streaming/restart", {});
+    toast(res.ok ? "Music Assistant neu gestartet – antwortet in 1–3 Minuten" : `Neustart fehlgeschlagen: ${res.output || ""}`);
+    renderLogin({ ...(await api("/api/streaming/login")), health: res.health });
+  });
+  const ri = $("#ma-reinstall");
+  if (ri) ri.onclick = safe(async () => {
+    if (!(await confirmDialog("Music Assistant nachinstallieren? Braucht Internet, dauert 10–30 Minuten; Musik läuft weiter."))) return;
+    await api("/api/system/mode", { streaming: true });
+    $("#info").classList.add("hidden");
+    toast("Installation läuft – Fortschritt unter System → Betriebsart");
+    show("system");
+  });
+  const rc = $("#ma-recheck");
+  if (rc) rc.onclick = recheck;
 }
 
 /* --- Bildschirmtastatur ----------------------------------------------------------- */

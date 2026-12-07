@@ -352,6 +352,7 @@ Im Demo-Modus funktionieren Oberfläche, Timer, Wetter und die Befehlsauswertung
 | Weckwort reagiert schlecht | Mikro-Pegel in `alsamixer` (Capture), `wake_threshold` in config.toml anpassen |
 | Display bleibt schwarz/Browser fehlt | `journalctl -u soundpi-core -n 50`; Kiosk-Start: `~/.config/autostart/soundpi-kiosk.desktop` |
 | Gelbes Blitz-Symbol / Aussetzer | `vcgencmd get_throttled` ≠ `0x0` → Display separat mit 5 V versorgen |
+| `http://<IP>:8095` – „Verbindung abgelehnt“ | Music Assistant läuft nicht. Am Display System → Streaming-Konten → „Konten verbinden …“ zeigt Dienst-Zustand und Protokoll mit „Neu starten“ und „Nachinstallieren“ (erster Start dauert Minuten; Installation ohne Docker braucht Internet) |
 | Streaming-Ansicht leer / „nicht verbunden“ | `systemctl status soundpi-music-assistant soundpi-squeezelite`; Token neu: `sudo /opt/soundpi/scripts/ma-setup.sh` |
 | Tidal Connect taucht nicht auf | `journalctl -u soundpi-tidal-connect -n 50` (inoffiziell – kann durch Tidal-Änderungen ausfallen) |
 | WLAN verbinden schlägt fehl | Meldung bleibt in der Netz-Karte stehen (Passwort? Reichweite?); `sudo /opt/soundpi/scripts/wifi.sh status`; `journalctl -u NetworkManager -n 30` |

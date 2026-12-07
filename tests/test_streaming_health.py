@@ -1,0 +1,110 @@
+"""Music-Assistant-Diagnose am Display: /api/streaming/health, /login, /restart (Demo + Attrappen)."""
+import asyncio
+import json
+import os
+import stat
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from soundpi import config
+from soundpi.appkeys import SOUNDPI
+from soundpi.core import Soundpi, make_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    app = make_app(cfg, demo=True)
+    loop = asyncio.new_event_loop()
+    c = TestClient(TestServer(app), loop=loop)
+    loop.run_until_complete(c.start_server())
+    yield c, loop
+    loop.run_until_complete(c.close())
+
+
+def test_health_demo_and_restart(client):
+    c, loop = client
+
+    async def go():
+        h = await (await c.get("/api/streaming/health")).json()
+        assert h["reachable"] is True and h["service"] == "active" and h["installed"] is True
+        login = await (await c.get("/api/streaming/login")).json()
+        assert login["health"]["reachable"] is True
+        # Dienst "abgestürzt" nachstellen (Demo-Schalter) -> Neustart bringt ihn zurück
+        app = c.server.app[SOUNDPI]
+        app.demo_ma.update(service="failed, exit-code", reachable=False, log=["mass: Traceback"])
+        h = await (await c.get("/api/streaming/health")).json()
+        assert h["reachable"] is False and h["service"].startswith("failed") and h["log"] == ["mass: Traceback"]
+        r = await (await c.post("/api/streaming/restart", json={})).json()
+        assert r["ok"] is True and r["health"]["reachable"] is True and r["health"]["service"] == "active"
+
+    loop.run_until_complete(go())
+
+
+def _fake_bin(tmp_path, systemctl_out, journal_out, journal_code=0):
+    b = tmp_path / "bin"
+    b.mkdir(exist_ok=True)
+    (b / "systemctl").write_text("#!/bin/sh\n" + systemctl_out)
+    (b / "journalctl").write_text(f"#!/bin/sh\ncat <<'EOT'\n{journal_out}\nEOT\nexit {journal_code}\n")
+    (b / "sudo").write_text("#!/bin/sh\necho \"$@\" >>\"$(dirname \"$0\")/calls\"\nexit 0\n")
+    for f in b.iterdir():
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    return b
+
+
+def test_health_real_failed_unit(tmp_path, monkeypatch):
+    """Native Einheit geladen, aber abgestürzt; Port antwortet nicht; Journal lesbar; Installer-Warnung."""
+    b = _fake_bin(tmp_path, '''
+case "$*" in
+  *soundpi-music-assistant-docker*) echo "LoadState=not-found"; echo "ActiveState=inactive"; exit 0 ;;
+  *soundpi-music-assistant*) echo "LoadState=loaded"; echo "ActiveState=failed"; echo "SubState=failed"; echo "Result=exit-code"; exit 0 ;;
+esac
+''', "mass: ModuleNotFoundError: No module named 'aiolibdatachannel'\nsystemd: Failed with result 'exit-code'.")
+    monkeypatch.setenv("PATH", f"{b}:{os.environ['PATH']}")
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    cfg["music_assistant"]["url"] = "http://127.0.0.1:1"      # nichts lauscht -> nicht erreichbar
+    (tmp_path / "install.json").write_text(json.dumps({"finished": 1, "ok": True, "warnings": [
+        "Music Assistant ohne Docker nicht einsatzbereit – siehe Protokoll", "segno nicht installiert"]}))
+    app = make_app(cfg, demo=False)
+    sp: Soundpi = app[SOUNDPI]
+    monkeypatch.setattr("soundpi.core.MA_NATIVE_BIN", str(tmp_path / "nope"))
+    h = asyncio.run(sp.streaming_health())
+    assert h["unit"] == "soundpi-music-assistant"
+    assert h["service"] == "failed (failed), exit-code"
+    assert h["reachable"] is False and h["installed"] is False
+    assert h["log"][0].startswith("mass: ModuleNotFoundError")
+    assert h["warnings"] == ["Music Assistant ohne Docker nicht einsatzbereit – siehe Protokoll"]
+    assert h["connected"] is False
+
+
+def test_health_no_unit_and_restart_calls_sudo(tmp_path, monkeypatch):
+    b = _fake_bin(tmp_path, 'echo "LoadState=not-found"; exit 0\n', "", journal_code=1)
+    monkeypatch.setenv("PATH", f"{b}:{os.environ['PATH']}")
+    cfg = config.load("/nonexistent")
+    cfg["general"]["data_dir"] = str(tmp_path)
+    cfg["music_assistant"]["url"] = "http://127.0.0.1:1"
+    app = make_app(cfg, demo=False)
+    sp: Soundpi = app[SOUNDPI]
+    monkeypatch.setattr("soundpi.core.MA_NATIVE_BIN", str(tmp_path / "nope"))
+    h = asyncio.run(sp.streaming_health())
+    assert h["unit"] is None and h["service"] is None and h["installed"] is False and h["log"] == []
+
+    loop = asyncio.new_event_loop()
+    c = TestClient(TestServer(app), loop=loop)
+    loop.run_until_complete(c.start_server())
+    try:
+        r = loop.run_until_complete(c.post("/api/streaming/restart", json={}))
+        d = loop.run_until_complete(r.json())
+        assert d["ok"] is True
+        assert "systemctl restart soundpi-music-assistant" in (b / "calls").read_text()
+    finally:
+        loop.run_until_complete(c.close())
+
+
+def test_sudoers_allows_both_units():
+    text = open("systemd/soundpi.sudoers").read()
+    assert "systemctl restart soundpi-music-assistant," in text
+    assert "systemctl restart soundpi-music-assistant-docker," in text

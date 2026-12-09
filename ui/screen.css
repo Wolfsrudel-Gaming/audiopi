@@ -106,3 +106,17 @@ body[data-mode="text"] .wishbox { display: none; }
 body[data-blackout="1"] { background: #000 !important; }
 body[data-blackout="1"] > *:not(#viz) { visibility: hidden !important; }
 body[data-blackout="1"] #bg, body[data-blackout="1"] #bg2 { display: none !important; }
+
+/* Countdown (Mitternacht, Geburtstag …): letzte 10 Minuten klein in der Ecke, letzte Minute groß, am Ende Text */
+.countdown { position: fixed; z-index: 6; display: grid; place-items: center; text-align: center; pointer-events: none;
+  right: 3vw; top: 10vh; padding: 1.5vh 3vw; border-radius: 2vh; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }
+.countdown small { font-size: 2.4vh; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+.countdown b { font-size: 9vh; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--ink); }
+.countdown p { display: none; }
+.countdown.big, .countdown.done { left: 0; top: 0; right: 0; bottom: 0; padding: 0; border-radius: 0; background: rgba(0, 0, 0, .55); }
+.countdown.big b { font-size: 46vh; background: linear-gradient(90deg, var(--c1), var(--c2), var(--c3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.countdown.big small { font-size: 4vh; }
+.countdown.done b, .countdown.done small { display: none; }
+.countdown.done p { display: block; font-size: 13vh; font-weight: 900; line-height: 1.1; padding: 0 6vw;
+  background: linear-gradient(90deg, var(--c1), var(--c2), var(--c3)); -webkit-background-clip: text; background-clip: text; color: transparent; animation: pop .6s ease-out; }
+body[data-calm="1"] .countdown { display: none; }

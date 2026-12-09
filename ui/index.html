@@ -276,6 +276,7 @@
             <button class="btn" id="screen-wishes"><i data-icon="note"></i><span>Wunschbox auf dem Beamer</span></button>
             <button class="btn" id="screen-boost"><i data-icon="tune"></i><span>Kleiner Beamer: mehr Kontrast</span></button>
             <button class="btn" id="screen-blackout"><i data-icon="power"></i><span>Beamer dunkel</span></button>
+            <button class="btn" id="screen-countdown"><i data-icon="timer"></i><span>Countdown …</span></button>
             <button class="btn accent" id="screen-party"><i data-icon="play"></i><span>Party-Modus</span></button>
           </div>
           <p class="muted small" id="screen-note"></p>
@@ -417,6 +418,22 @@
     </div>
   </div>
 
+  <div id="cd-overlay" class="overlay hidden">
+    <div class="dialog">
+      <h3>Countdown auf dem Beamer</h3>
+      <p class="muted small">Ab 10 Minuten vorher zählt der Beamer in der Ecke, die letzte Minute bildschirmfüllend, bei null Konfetti und der Text.</p>
+      <div class="chips" id="cd-presets">
+        <button data-cd="midnight">Mitternacht</button><button data-cd="5">in 5 Min</button><button data-cd="15">in 15 Min</button>
+        <button data-cd="60">in 1 Std</button><button data-cd="time">Uhrzeit …</button>
+      </div>
+      <p class="muted small" id="cd-when">–</p>
+      <div class="actions">
+        <button class="btn" id="cd-text-btn"><i data-icon="note"></i><span>Text …</span></button>
+        <button class="btn hidden" id="cd-off"><i data-icon="close"></i><span>Countdown aus</span></button>
+        <button class="btn" id="cd-close"><span>Schließen</span></button>
+      </div>
+    </div>
+  </div>
   <div id="wish-dialog" class="overlay hidden">
     <div class="dialog wide wish-dialog">
       <div class="wish-head">

@@ -1035,6 +1035,7 @@ function renderScreen() {
   $("#screen-boost").classList.toggle("on", !!s.boost);
   $("#screen-blackout").classList.toggle("on", !!s.blackout);
   $("#screen-blackout").querySelector("span").textContent = s.blackout ? "Beamer wieder an" : "Beamer dunkel";
+  renderCountdown();
   renderParty();
   $("#screen-window").classList.toggle("on", !!(svc && svc.screen));
   $("#screen-window").querySelector("span").textContent = svc && svc.screen ? "Beamer-Fenster schließen" : "Beamer am 2. HDMI";
@@ -1064,6 +1065,7 @@ function initScreen() {
   $("#screen-wishes").onclick = safe(() => setScreen({ wishes: !(screenCfg && screenCfg.wishes !== false) }));
   $("#screen-boost").onclick = safe(() => setScreen({ boost: !(screenCfg && screenCfg.boost) }));
   $("#screen-blackout").onclick = safe(() => setScreen({ blackout: !(screenCfg && screenCfg.blackout) }));
+  initCountdown();
   $("#screen-party").onclick = safe(async () => { await toggleParty(); await loadScreen(); });
   $("#screen-window").onclick = safe(async () => {
     const on = !(svc && svc.screen);
@@ -1099,6 +1101,39 @@ function renderDj() {
   $("#dj-stop").classList.toggle("hidden", !dj.running);
   $("#dj-note").textContent = dj.card ? "Master-Ausgang des Controllers an den Verstärker bzw. Live-Eingang des Koffers; Kopfhörer an den Controller. Beim ersten Start: Musikordner bestätigen, danach merkt sich Mixxx alles."
     : "Ohne Controller-Audio spielt Mixxx über die Soundpi-Anlage; Vorhören mit Kopfhörer geht dann nicht.";
+}
+/* --- Countdown auf dem Beamer ------------------------------------------------------------ */
+function renderCountdown() {
+  const s = screenCfg || {};
+  const at = s.countdown_at ? new Date(s.countdown_at * 1000) : null;
+  const fmtT = (d) => d.toLocaleTimeString("de-DE", { timeStyle: "short" });
+  $("#cd-when").textContent = at ? `Countdown bis ${fmtT(at)} Uhr – Text: „${s.countdown_text || ""}“` : "Kein Countdown gesetzt.";
+  $("#screen-countdown").classList.toggle("on", !!at);
+  $("#screen-countdown").querySelector("span").textContent = at ? `Countdown ${fmtT(at)}` : "Countdown …";
+  $("#cd-off").classList.toggle("hidden", !at);
+}
+function initCountdown() {
+  const ask = (opts) => window.osk && window.osk.open ? window.osk.open(opts) : Promise.resolve(prompt(opts.title, opts.value));
+  $("#screen-countdown").onclick = safe(async () => { renderCountdown(); $("#cd-overlay").classList.remove("hidden"); });
+  $("#cd-close").onclick = () => $("#cd-overlay").classList.add("hidden");
+  $("#cd-off").onclick = safe(async () => { await setScreen({ countdown_at: 0 }); renderCountdown(); toast("Countdown aus"); });
+  $("#cd-text-btn").onclick = safe(async () => {
+    const text = await ask({ title: "Text bei null (z. B. „Frohes neues Jahr!“)", value: (screenCfg && screenCfg.countdown_text) || "" });
+    if (text === null) return;
+    await setScreen({ countdown_text: text }); renderCountdown();
+  });
+  $("#cd-presets").onclick = safe(async (e) => {
+    const b = e.target.closest("button[data-cd]"); if (!b) return;
+    const v = b.dataset.cd, now = new Date(); let at;
+    if (v === "midnight") { at = new Date(now); at.setHours(24, 0, 0, 0); }
+    else if (v === "time") {
+      const t = await ask({ title: "Uhrzeit (HH:MM)", value: "00:00" }); if (t === null) return;
+      const m = /^(\d{1,2})[:.](\d{2})$/.exec(t.trim()); if (!m) { toast("Uhrzeit bitte als HH:MM"); return; }
+      at = new Date(now); at.setHours(+m[1], +m[2], 0, 0); if (at <= now) at.setDate(at.getDate() + 1);
+    } else { at = new Date(now.getTime() + (+v) * 60000); }
+    await setScreen({ countdown_at: Math.round(at.getTime() / 1000) }); renderCountdown();
+    toast(`Countdown bis ${at.toLocaleTimeString("de-DE", { timeStyle: "short" })} Uhr`);
+  });
 }
 function renderDjStream() {
   const st = djStream, box = $("#dj-stream");

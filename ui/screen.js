@@ -248,6 +248,7 @@ function draw() {
   else drawTunnel(w, h, c1, c2, c3, rms, beat, build);
   ctx.globalAlpha = 1;
   if (mode !== "clock" && mode !== "slideshow") drawFlash(w, h, c3, drop);   // Drop: kurzer Blitz
+  drawConfetti(w, h, [c1, c2, c3], Math.min(0.1, (performance.now() - (draw.lastT || performance.now())) / 1000)); draw.lastT = performance.now();
   // Cover "atmet" zum Takt
   const cover = $("#cover-wrap") || document.querySelector(".cover-wrap");
   if (cover && !$("#now").classList.contains("hidden")) cover.style.transform = `scale(${1 + beat * 0.035 + rms * 0.01})`;
@@ -315,6 +316,43 @@ function drawTunnel(w, h, c1, c2, c3, rms, beat, build) {
   }
   ctx.globalAlpha = 1;
 }
+
+/* Countdown: ab 10 Minuten vorher Uhr in der Ecke, letzte Minute groß, bei null Text + Konfetti (60 s) */
+let confetti = [], cdDoneAt = 0;
+function tickCountdown() {
+  const el = $("#countdown");
+  const at = SC && SC.countdown_at ? +SC.countdown_at : 0;
+  if (!at || document.body.dataset.blackout) { el.classList.add("hidden"); confetti = []; return; }
+  const left = at - (Date.now() / 1000 - clockOffset);
+  if (left > 600 || left < -75) { el.classList.add("hidden"); confetti = []; return; }
+  el.classList.remove("hidden");
+  const done = left <= 0;
+  el.classList.toggle("big", !done && left <= 60);
+  el.classList.toggle("done", done);
+  if (done) {
+    $("#cd-text").textContent = SC.countdown_text || "Jetzt!";
+    if (!cdDoneAt || Math.abs(cdDoneAt - at) > 1) { cdDoneAt = at; spawnConfetti(); }
+    return;
+  }
+  const s = Math.ceil(left);
+  $("#cd-label").textContent = left <= 60 ? "" : "noch";
+  $("#cd-num").textContent = left <= 60 ? String(s) : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+function spawnConfetti() {
+  confetti = [];
+  for (let i = 0; i < 220; i++) confetti.push({ x: Math.random(), y: -Math.random() * 0.6, vy: 0.08 + Math.random() * 0.12, vx: (Math.random() - 0.5) * 0.05, r: Math.random() * Math.PI, c: i % 3, w: 8 + Math.random() * 10 });
+}
+function drawConfetti(w, h, cols, dt) {
+  if (!confetti.length) return;
+  for (const f of confetti) {
+    f.y += f.vy * dt; f.x += f.vx * dt + Math.sin(f.y * 12 + f.r) * 0.0015; f.r += dt * 2;
+    ctx.save(); ctx.translate(f.x * w, f.y * h); ctx.rotate(f.r); ctx.fillStyle = cols[f.c]; ctx.globalAlpha = 0.9;
+    ctx.fillRect(-f.w / 2, -f.w / 4, f.w * (w / 1920), f.w / 2 * (w / 1920)); ctx.restore();
+  }
+  confetti = confetti.filter(f => f.y < 1.1);
+  ctx.globalAlpha = 1;
+}
+setInterval(tickCountdown, 250);
 
 /* Lichtorgel: der Beamer als Partylicht – drei Felder (Bass/Mitten/Höhen aus dem Pseudo-Spektrum),
    die Farbe wechselt mit jedem Schlag; auf eine helle Wand oder die Decke richten. */

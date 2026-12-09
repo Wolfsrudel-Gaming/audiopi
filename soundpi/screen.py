@@ -38,7 +38,8 @@ VIDEO_SUFFIXES = (".mp4", ".webm", ".mov", ".m4v")     # stumme Clips in der Dia
 DJ_BPM = 124.0                                          # Takt für die Visualisierung, wenn Mixxx auflegt
 DEFAULTS = {"mode": "auto", "theme": "neon", "visual": "bars", "text": "", "text_until": 0.0, "clock": True,
             "slideshow_seconds": 12, "intensity": 1.0, "lyrics": True, "show_next": True, "wishes": True,
-            "boost": False, "kids_calm": True, "energy": True, "party": False, "blackout": False}
+            "boost": False, "kids_calm": True, "energy": True, "party": False, "blackout": False,
+            "countdown_at": 0.0, "countdown_text": "Frohes neues Jahr!"}
 LRC_LINE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
 DEMO_LYRICS = [(0.0, "Soundpi – Demo"), (4.0, "Dieser Text läuft zeitsynchron mit"), (8.0, "zum Takt der Musik"),
                (12.0, "Zeile für Zeile, wie Karaoke"), (16.0, "Liedtexte kommen von LRCLIB"), (20.0, "(frei, ohne Konto)")]
@@ -114,6 +115,15 @@ class Screen:
         for key in ("clock", "lyrics", "show_next", "wishes", "boost", "kids_calm", "energy", "party", "blackout"):
             if key in data:
                 s[key] = bool(data[key])
+        if "countdown_at" in data:
+            # Zeitpunkt als Unix-Sekunden (0 = aus); Vergangenheit > 2 Min. wird verworfen
+            try:
+                at = float(data["countdown_at"] or 0)
+            except (TypeError, ValueError):
+                raise web.HTTPBadRequest(text="countdown_at: Unix-Sekunden erwartet")
+            s["countdown_at"] = at if at > time.time() - 120 else 0.0
+        if "countdown_text" in data:
+            s["countdown_text"] = str(data["countdown_text"] or "")[:80].strip() or DEFAULTS["countdown_text"]
         if "slideshow_seconds" in data:
             s["slideshow_seconds"] = max(3, min(120, int(data["slideshow_seconds"])))
         if "intensity" in data:
@@ -141,6 +151,8 @@ class Screen:
         s = dict(self.settings)
         if s["text"] and s["text_until"] and s["text_until"] < time.time():
             s["text"] = ""
+        if s.get("countdown_at") and s["countdown_at"] < time.time() - 120:
+            s["countdown_at"] = 0.0
         return s
 
     def snapshot(self) -> dict:

@@ -219,3 +219,29 @@ def test_screen_light_visual_and_blackout(env):
         assert r["blackout"] is False
 
     loop.run_until_complete(go())
+
+
+def test_screen_countdown_settings(env):
+    import time as _t
+    c, loop, sp, tmp = env
+
+    async def go():
+        st = await (await c.get("/api/screen")).json()
+        assert st["countdown_at"] == 0 and st["countdown_text"] == "Frohes neues Jahr!"
+        at = _t.time() + 300
+        r = await (await c.post("/api/screen", json={"countdown_at": at, "countdown_text": " Prost! "})).json()
+        assert r["countdown_at"] == at and r["countdown_text"] == "Prost!"
+        assert sp.state()["screen"]["countdown_at"] == at
+        # leerer Text -> Standard; Vergangenheit (> 2 Min.) -> aus; Unsinn -> 400
+        r = await (await c.post("/api/screen", json={"countdown_text": ""})).json()
+        assert r["countdown_text"] == "Frohes neues Jahr!"
+        r = await (await c.post("/api/screen", json={"countdown_at": _t.time() - 600})).json()
+        assert r["countdown_at"] == 0
+        assert (await c.post("/api/screen", json={"countdown_at": "morgen"})).status == 400
+        # gerade abgelaufen (< 2 Min.) bleibt sichtbar (Konfetti + Text), danach verschwindet er aus brief()
+        sp.screen.settings["countdown_at"] = _t.time() - 30
+        assert sp.screen.brief()["countdown_at"] > 0
+        sp.screen.settings["countdown_at"] = _t.time() - 200
+        assert sp.screen.brief()["countdown_at"] == 0
+
+    loop.run_until_complete(go())

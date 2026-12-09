@@ -239,6 +239,10 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
   `light` (drawLight: drei Radialfelder aus dem Pseudo-Spektrum, Farbwechsel je Schlag, Grundlicht mit Pegel),
   `screen.json → blackout` (body[data-blackout]: alles unsichtbar, draw() zeichnet nichts), Taste `0`, Knopf
   `#screen-blackout`. `Analyzer` in djstream.py rechnet mit numpy (0,02 ms je 20-ms-Block), Rückfall reine Python-Schleife.
+- **Countdown:** `screen.json → countdown_at` (Unix-Sekunden, 0 = aus; Vergangenheit > 2 Min. wird verworfen/aus
+  `brief()` entfernt) + `countdown_text`; screen.js `tickCountdown()` alle 250 ms: > 10 Min. nichts, Ecke „noch m:ss“,
+  ≤ 60 s `.big` (46vh), ≤ 0 `.done` (Text + `spawnConfetti()` 220 Teilchen im Canvas, 75 s). Dialog `#cd-overlay`
+  (Presets Mitternacht/5/15/60 Min/Uhrzeit per Tastatur), Knopf `#screen-countdown`.
 - **Mixxx-Übertragung** (`soundpi/djstream.py`): eigener asyncio-Server (kein aiohttp – libshout schickt `PUT`/`SOURCE`
   ohne Content-Length) auf `[dj] stream_port` 8097, Mount `/dj/stream`, Basic-Auth `source:<data_dir/dj-stream.json>`,
   `Expect: 100-continue` → `100 Continue`, sonst `200 OK`; Titel über `GET /admin/metadata?mode=updinfo&song=…`
@@ -481,6 +485,8 @@ Daten `/var/lib/soundpi`, Musik `/srv/soundpi/music` (Link `~/Musik`).
       Laptop-Mix über die Anlage per aplay, Mixxx-Profil aus dj.sh) (2026-12-07; pytest mit echtem Ogg-Stream + ffmpeg
       und aplay-Attrappe, Beamer/Display in Chromium mit Live-Stream). Offen auf echter Hardware: libshout PUT/SOURCE
       von Mixxx 2.5, Verzögerung aplay, Strg+L merkt sich Mixxx?
+- [x] Countdown auf dem Beamer (Mitternacht/Uhrzeit/in n Min, Ecke → bildschirmfüllend → Konfetti + Text)
+      (2026-12-07; pytest, drei Phasen in Chromium)
 - [x] Auto-DJ mit Energie-Stimmung (halten/ruhig/mittel/Party, Party-Modus stellt Party ein), Beamer-Lichtorgel und
       „Beamer dunkel“, Stream-Analyse mit numpy (2026-12-07; pytest, Beamer/Display in Chromium)
 - [ ] Offen auf echter Hardware: ma-native.sh auf dem Pi 4 (Dauer, RAM beim Übersetzen, SD-Platz ~4 GB),

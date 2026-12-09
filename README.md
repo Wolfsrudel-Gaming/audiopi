@@ -284,6 +284,10 @@ Farbfelder (Bass, Mitten, Höhen), die Farben wechseln mit jedem Schlag; den Bea
 Wand oder die Decke richten (im Party-Modus rotiert sie mit). **Beamer dunkel** (Beamer-Karte, Taste `0`
 auf der Beamer-Seite) schaltet das Bild für Reden, Pausen oder den Tortenanschnitt komplett schwarz.
 
+**Countdown** (Beamer-Karte → Countdown …): Mitternacht, in 5/15/60 Minuten oder eine Uhrzeit. Ab zehn
+Minuten vorher zählt der Beamer in der Ecke, die letzte Minute bildschirmfüllend, bei null regnet Konfetti
+und der Text erscheint („Frohes neues Jahr!“, frei wählbar).
+
 **Auto-DJ-Energie:** Neben **Auto-DJ** unter Jetzt steht ein Chip **Energie: halten / ruhig / mittel /
 Party**. Der Auto-DJ zieht dann Titel mit passender Energie nach vorn (aus der Energie-Kurve und der
 Lautheit der Sidecars) – „halten“ bleibt bei der Energie des laufenden Titels, der Party-Modus stellt
